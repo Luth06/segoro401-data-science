@@ -1,9 +1,7 @@
 """
 scripts/validate_mvp.py
 Validator otomatis end-to-end untuk artefak DS, kontrak integrasi, dan endpoint live FS/AE.
-Cara pakai:
-  1. Uji kesiapan lokal sekarang : python scripts/validate_mvp.py
-  2. Uji setelah FS/AE deploy    : python scripts/validate_mvp.py --ae-url https://... --ae-method POST --fs-url https://... --test-ae-errors
+Otomatis menjalankan seeding SQLite jika file .db belum tersedia (aman di clone baru).
 """
 
 import argparse
@@ -15,19 +13,33 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-ROOT = Path(".")
-if str(ROOT.resolve()) not in sys.path:
-    sys.path.insert(0, str(ROOT.resolve()))
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from integration_kit.fallback_insight import generate_fallback_insight
+from integration_kit.seed_db import DB_PATH, seed_database
+
+REQUIRED_AE_ITEM_FIELDS = {
+    "menu_id", "menu_name", "category", "unit",
+    "current_stock", "safety_stock", "predicted_3d_qty",
+    "recommended_restock", "risk_status",
+}
 
 
 def hitung_restock_baku(predicted_3d_qty: float, safety_stock: int, current_stock: int) -> int:
-    return int(max(0, math.ceil(predicted_3d_qty + safety_stock - current_stock)))
+    # Konsisten dengan data_contract_summary.json: max(0, ceil(pred) + safety - current)
+    return int(max(0, math.ceil(predicted_3d_qty) + int(safety_stock) - int(current_stock)))
 
 
 def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     hasil = []
+
+    # Auto-bootstrap database SQLite di clone baru (karena *.db di-ignore git)
+    db_rebuilt = False
+    if not DB_PATH.exists():
+        seed_database()
+        db_rebuilt = True
 
     wajib_files = [
         "data/simulasi_transaksi_warkop_segoro401.csv",
@@ -39,17 +51,18 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
         "contracts/ae_edge_cases.json",
         "integration_kit/warkop_segoro401_simulasi.db",
     ]
-    missing = [f for f in wajib_files if not Path(f).exists()]
+    missing = [f for f in wajib_files if not (ROOT / f).exists()]
+    catatan_db = " (DB otomatis dibuat dari seed_db.py)" if db_rebuilt else ""
     hasil.append((
         "CHK-01 Kelengkapan Artefak & DB",
         len(missing) == 0,
-        "Semua 8 artefak inti tersedia." if not missing else f"File hilang: {missing}",
+        f"Semua 8 artefak inti tersedia{catatan_db}." if not missing else f"File hilang: {missing}",
     ))
     if missing:
         return hasil
 
-    df_trx = pd.read_csv("data/simulasi_transaksi_warkop_segoro401.csv")
-    conn = sqlite3.connect("integration_kit/warkop_segoro401_simulasi.db")
+    df_trx = pd.read_csv(ROOT / "data/simulasi_transaksi_warkop_segoro401.csv")
+    conn = sqlite3.connect(DB_PATH)
     n_menu = conn.execute("SELECT COUNT(*) FROM master_menu").fetchone()[0]
     n_trx, sum_qty, sum_rev = conn.execute(
         "SELECT COUNT(*), SUM(quantity), SUM(total_price) FROM transactions"
@@ -68,49 +81,60 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
         f"menu={n_menu}, trx={n_trx:,}, porsi={sum_qty:,}, omzet=Rp{sum_rev:,.0f}",
     ))
 
-    mock_ae = json.loads(Path("contracts/mock_ae_response.json").read_text(encoding="utf-8"))
+    mock_ae = json.loads((ROOT / "contracts/mock_ae_response.json").read_text(encoding="utf-8"))
     recs = mock_ae.get("recommendations", [])
     bad_restock = []
+    missing_fields = []
     for r in recs:
+        kurang = REQUIRED_AE_ITEM_FIELDS - set(r.keys())
+        if kurang:
+            missing_fields.append(f"{r.get('menu_id')}:{sorted(kurang)}")
+            continue
         expected = hitung_restock_baku(r["predicted_3d_qty"], r["safety_stock"], r["current_stock"])
         if r["recommended_restock"] != expected or r["recommended_restock"] < 0:
             bad_restock.append(r["menu_id"])
-    statuses = {r["risk_status"] for r in recs}
+    statuses = {r.get("risk_status") for r in recs}
     has_all_statuses = {"KRITIS", "WASPADA", "AMAN"}.issubset(statuses)
     hasil.append((
-        "CHK-03 Rumus & Cakupan Status Smart Stock Advisor",
-        len(recs) == 30 and len(bad_restock) == 0 and has_all_statuses and mock_ae.get("data_label") == "simulasi",
-        f"30 menu lulus rumus >= 0, status lengkap {sorted(statuses)}, label simulasi valid."
-        if (not bad_restock and has_all_statuses)
-        else f"Mismatch={bad_restock}, statuses={statuses}",
+        "CHK-03 Skema, Rumus, & 3 Status Smart Stock Advisor",
+        len(recs) == 30 and not bad_restock and not missing_fields and has_all_statuses and mock_ae.get("data_label") == "simulasi",
+        f"30 menu lulus skema & rumus >= 0, status lengkap {sorted(statuses)}, label simulasi valid."
+        if (not bad_restock and not missing_fields and has_all_statuses)
+        else f"Mismatch={bad_restock}, missing={missing_fields}, statuses={statuses}",
     ))
 
-    edge = json.loads(Path("contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
+    edge = json.loads((ROOT / "contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
     edge_fails = []
-    for tc in edge["restock_logic_cases"]:
+    for tc in edge.get("restock_logic_cases", []):
         inp = tc["input"]
         got = hitung_restock_baku(inp["predicted_3d_qty"], inp["safety_stock"], inp["current_stock"])
         if got != tc["expected_recommended_restock"]:
             edge_fails.append(f"{tc['case_id']} (got={got}, exp={tc['expected_recommended_restock']})")
+    err_cases = edge.get("invalid_api_payload_cases", [])
+    ok_err_spec = len(err_cases) >= 4 and all("payload" in c and "expected_http_status" in c for c in err_cases)
     hasil.append((
-        "CHK-04 Skenario Edge-Case Stok (0 / Berlebih)",
-        len(edge_fails) == 0,
-        "4/4 skenario batas lulus." if not edge_fails else f"Gagal: {edge_fails}",
+        "CHK-04 Skenario Edge-Case Stok & Spesifikasi ERR-01..04",
+        len(edge_fails) == 0 and ok_err_spec,
+        f"4/4 skenario batas stok lulus & {len(err_cases)} spesifikasi payload error siap tembak ke AE."
+        if (not edge_fails and ok_err_spec)
+        else f"Gagal stok={edge_fails}, err_spec_ok={ok_err_spec}",
     ))
 
     insight_json = json.loads(
-        Path("contracts/ringkasan_insight_visualisasi_warkop_segoro401.json").read_text(encoding="utf-8")
+        (ROOT / "contracts/ringkasan_insight_visualisasi_warkop_segoro401.json").read_text(encoding="utf-8")
     )
     fb = generate_fallback_insight(insight_json, mock_ae)
+    mv = fb["metrics_verified"]
     ok_fb = (
         fb["data_label"] == "simulasi"
         and "simulasi" in fb["insight_text"].lower()
-        and fb["metrics_verified"]["total_omzet_idr"] == sum_rev
+        and mv["total_omzet_idr"] == sum_rev
+        and mv["total_porsi"] == sum_qty
     )
     hasil.append((
-        "CHK-05 Konsistensi Angka Fallback GenAI",
+        "CHK-05 Konsistensi Angka Fallback GenAI (Omzet & Porsi)",
         ok_fb,
-        "Narasi fallback memuat disclaimer simulasi & angka omzet 100% cocok.",
+        f"Omzet=Rp{mv['total_omzet_idr']:,.0f}, porsi={mv['total_porsi']:,}, disclaimer simulasi cocok 100%.",
     ))
 
     return hasil
@@ -122,7 +146,7 @@ def uji_endpoint_live(
     hasil = []
     if ae_url:
         try:
-            mock_ae = json.loads(Path("contracts/mock_ae_response.json").read_text(encoding="utf-8"))
+            mock_ae = json.loads((ROOT / "contracts/mock_ae_response.json").read_text(encoding="utf-8"))
             if ae_method == "POST":
                 body = {
                     "as_of_date": mock_ae.get("as_of_date", "2023-06-30"),
@@ -142,17 +166,23 @@ def uji_endpoint_live(
 
             data = r.json()
             recs = data.get("recommendations", [])
-            ok = r.status_code == 200 and len(recs) > 0 and all(x.get("recommended_restock", -1) >= 0 for x in recs)
+            valid_items = bool(recs) and all(
+                REQUIRED_AE_ITEM_FIELDS.issubset(set(x.keys()))
+                and float(x.get("recommended_restock", -1)) >= 0
+                and float(x.get("predicted_3d_qty", -1)) >= 0
+                for x in recs
+            )
+            ok = r.status_code == 200 and valid_items
             hasil.append((
-                f"LIVE-AE Endpoint ({ae_method})",
+                f"LIVE-AE Endpoint ({ae_method}) & Schema",
                 ok,
-                f"HTTP {r.status_code} | {len(recs)} menu diterima dari {ae_url}",
+                f"HTTP {r.status_code} | {len(recs)} menu | label={data.get('data_label', 'N/A')} | schema_ok={valid_items}",
             ))
         except Exception as exc:
-            hasil.append((f"LIVE-AE Endpoint ({ae_method})", False, f"Gagal terhubung: {exc}"))
+            hasil.append((f"LIVE-AE Endpoint ({ae_method}) & Schema", False, f"Gagal terhubung: {exc}"))
 
         if test_ae_errors:
-            edge = json.loads(Path("contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
+            edge = json.loads((ROOT / "contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
             bad_cases = []
             for err_tc in edge.get("invalid_api_payload_cases", []):
                 try:
@@ -162,7 +192,7 @@ def uji_endpoint_live(
                 except Exception as exc:
                     bad_cases.append(f"{err_tc['case_id']}=EXC({exc})")
             hasil.append((
-                "LIVE-AE Uji Input Error (Edge Cases)",
+                "LIVE-AE Uji Input Error (ERR-01..ERR-04)",
                 len(bad_cases) == 0,
                 "4/4 payload invalid ditolak dengan status 4xx." if not bad_cases else f"Tidak sesuai: {bad_cases}",
             ))
@@ -186,7 +216,7 @@ def main():
     parser.add_argument("--ae-url", default=None, help="URL endpoint Smart Stock Advisor tim AE")
     parser.add_argument("--ae-method", default="GET", choices=["GET", "POST"], help="Metode HTTP endpoint AE")
     parser.add_argument("--fs-url", default=None, help="URL aplikasi web / endpoint health tim FS")
-    parser.add_argument("--test-ae-errors", action="store_true", help="Jalankan uji payload invalid ke API AE")
+    parser.add_argument("--test-ae-errors", action="store_true", help="Jalankan uji payload invalid ERR-01..04 ke API AE")
     args = parser.parse_args()
 
     semua_uji = uji_artefak_lokal() + uji_endpoint_live(

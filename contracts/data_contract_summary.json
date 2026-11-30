@@ -6,7 +6,7 @@
     "author": "Srimathy Sivanessan",
     "url": "https://www.kaggle.com/datasets/srisyra02/coffee-shop-sales-dataset",
     "selected_store_id": 5,
-    "license": "Public / CC0 (konfirmasi ulang di halaman Kaggle sebelum rilis akhir)"
+    "license": "CC0: Public Domain (Kaggle Coffee Shop Sales Dataset)"
   },
   "split_policy": {
     "type": "chronological_80_20",

@@ -1,25 +1,26 @@
 """
 integration_kit/seed_db.py
 Mengimpor simulasi_master_menu & simulasi_transaksi ke SQLite menggunakan seed_schema.sql
-sekaligus memverifikasi rekonsiliasi angka (0 error).
+sekaligus memverifikasi rekonsiliasi angka (independen terhadap CWD).
 """
 
 import sqlite3
 from pathlib import Path
 import pandas as pd
 
-SCHEMA_PATH = Path("integration_kit/seed_schema.sql")
-DB_PATH = Path("integration_kit/warkop_segoro401_simulasi.db")
+ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_PATH = ROOT / "integration_kit" / "seed_schema.sql"
+DB_PATH = ROOT / "integration_kit" / "warkop_segoro401_simulasi.db"
 
 
 def resolve_data(filename: str) -> Path:
-    for p in [Path("data") / filename, Path(filename)]:
+    for p in [ROOT / "data" / filename, ROOT / filename]:
         if p.exists():
             return p
-    raise FileNotFoundError(f"File '{filename}' tidak ditemukan.")
+    raise FileNotFoundError(f"File '{filename}' tidak ditemukan di '{ROOT / 'data'}' maupun '{ROOT}'.")
 
 
-def main():
+def seed_database() -> dict:
     df_menu = pd.read_csv(resolve_data("simulasi_master_menu_warkop_segoro401.csv"))
     df_trx = pd.read_csv(resolve_data("simulasi_transaksi_warkop_segoro401.csv"))
 
@@ -37,12 +38,12 @@ def main():
         kolom_menu = [
             "menu_id", "menu_name", "category", "unit", "unit_price",
             "avg_daily_qty", "active_days", "total_qty",
-            "safety_stock", "initial_stock", "current_stock", "data_label"
+            "safety_stock", "initial_stock", "current_stock", "data_label",
         ]
         kolom_trx = [
             "transaction_id", "datetime", "order_date", "menu_id", "menu_name",
             "category", "unit", "quantity", "unit_price", "total_price",
-            "payment_method", "data_label"
+            "payment_method", "data_label",
         ]
 
         df_menu[kolom_menu].to_sql("master_menu", conn, if_exists="append", index=False)
@@ -58,11 +59,22 @@ def main():
         assert sum_qty == int(df_trx["quantity"].sum()), "Total porsi tidak rekonsiliasi!"
         assert sum_rev == int(df_trx["total_price"].sum()), "Total omzet tidak rekonsiliasi!"
 
-        print(f"SUKSES SEEDING: {DB_PATH}")
-        print(f"  master_menu  : {n_menu} menu")
-        print(f"  transactions : {n_trx:,} baris | {sum_qty:,} porsi | Rp {sum_rev:,.0f}")
+        return {
+            "db_path": str(DB_PATH),
+            "n_menu": n_menu,
+            "n_trx": n_trx,
+            "sum_qty": sum_qty,
+            "sum_rev": sum_rev,
+        }
     finally:
         conn.close()
+
+
+def main():
+    res = seed_database()
+    print(f"SUKSES SEEDING: {res['db_path']}")
+    print(f"  master_menu  : {res['n_menu']} menu")
+    print(f"  transactions : {res['n_trx']:,} baris | {res['sum_qty']:,} porsi | Rp {res['sum_rev']:,.0f}")
 
 
 if __name__ == "__main__":

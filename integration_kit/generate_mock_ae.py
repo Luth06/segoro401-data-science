@@ -1,8 +1,7 @@
 """
 integration_kit/generate_mock_ae.py
 Membangun contracts/mock_ae_response.json dari data v7 sebagai kontrak plug-and-play
-untuk Frontend FS (halaman Smart Stock Advisor) dan referensi skema FastAPI AE.
-Menjamin ketersediaan contoh status KRITIS, WASPADA, dan AMAN (restock = 0).
+untuk Frontend FS dan referensi FastAPI AE (status lengkap: KRITIS, WASPADA, AMAN).
 """
 
 import json
@@ -10,12 +9,13 @@ import math
 from pathlib import Path
 import pandas as pd
 
-OUT_JSON = Path("contracts/mock_ae_response.json")
+ROOT = Path(__file__).resolve().parent.parent
+OUT_JSON = ROOT / "contracts" / "mock_ae_response.json"
 OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
 
 
 def resolve_data(filename: str) -> Path:
-    for p in [Path("data") / filename, Path(filename)]:
+    for p in [ROOT / "data" / filename, ROOT / filename]:
         if p.exists():
             return p
     raise FileNotFoundError(f"File '{filename}' tidak ditemukan.")
@@ -24,7 +24,7 @@ def resolve_data(filename: str) -> Path:
 def klasifikasi_risiko(current_stock: int, predicted_3d: float, safety_stock: int) -> str:
     if current_stock <= safety_stock or current_stock < predicted_3d:
         return "KRITIS"
-    if current_stock < (predicted_3d + safety_stock):
+    if current_stock < (math.ceil(predicted_3d) + safety_stock):
         return "WASPADA"
     return "AMAN"
 
@@ -46,7 +46,6 @@ def main():
     merged = df_menu.merge(recent_7d, on="menu_id", how="left").sort_values("menu_id").reset_index(drop=True)
 
     recommendations = []
-
     for idx, row in merged.iterrows():
         avg_harian = max(0.0, float(row["recent_7d_avg"]))
         pred_h1 = round(avg_harian, 1)
@@ -55,22 +54,19 @@ def main():
         predicted_3d_qty = round(pred_h1 + pred_h2 + pred_h3, 1)
 
         safety_stock = int(row["safety_stock"])
-        kebutuhan_total = predicted_3d_qty + safety_stock
+        kebutuhan_total = math.ceil(predicted_3d_qty) + safety_stock
 
-        # Simulasi stok tersisa proporsional agar UI FS langsung teruji untuk 3 status (KRITIS, WASPADA, AMAN)
         skenario = idx % 3
         if skenario == 0:
-            # KRITIS: stok berada di bawah batas safety_stock
             current_stock = max(0, int(round(safety_stock * 0.6)))
         elif skenario == 1:
-            # WASPADA: stok cukup untuk 3 hari, namun di bawah (prediksi_3d + safety_stock)
             current_stock = int(math.ceil(max(predicted_3d_qty, safety_stock) + 2))
         else:
-            # AMAN: stok melebihi (prediksi_3d + safety_stock) -> recommended_restock = 0
             buffer_aman = max(5, int(round(avg_harian * 2)))
-            current_stock = int(math.ceil(kebutuhan_total + buffer_aman))
+            current_stock = int(kebutuhan_total + buffer_aman)
 
-        recommended_restock = int(max(0, math.ceil(kebutuhan_total - current_stock)))
+        # Rumus konsisten dengan data_contract_summary.json: max(0, ceil(pred) + safety - current)
+        recommended_restock = int(max(0, math.ceil(predicted_3d_qty) + safety_stock - current_stock))
         risk_status = klasifikasi_risiko(current_stock, predicted_3d_qty, safety_stock)
 
         recommendations.append({
@@ -90,7 +86,7 @@ def main():
             "recommended_restock": recommended_restock,
             "risk_status": risk_status,
             "calculation_basis": (
-                f"max(0, ceil({predicted_3d_qty} + {safety_stock} - {current_stock})) "
+                f"max(0, ceil({predicted_3d_qty}) + {safety_stock} - {current_stock}) "
                 f"= {recommended_restock} {row['unit']}"
             ),
             "data_label": "simulasi",
@@ -105,7 +101,7 @@ def main():
         "horizon_dates": horizon_dates,
         "model_info": {
             "name": "Baseline Moving Average 7 Hari (Mock Pra-Integrasi AE)",
-            "note": "Akan digantikan otomatis oleh endpoint FastAPI model terbaik tim AE."
+            "note": "Akan digantikan otomatis oleh endpoint FastAPI model terbaik tim AE.",
         },
         "summary": {
             "total_menu": len(recommendations),

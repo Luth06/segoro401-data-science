@@ -47,7 +47,7 @@
       ],
       "recommended_restock": 50,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(43.8 + 16 - 10)) = 50 gelas",
+      "calculation_basis": "max(0, ceil(43.8) + 16 - 10) = 50 gelas",
       "data_label": "simulasi"
     },
     {
@@ -75,7 +75,7 @@
       ],
       "recommended_restock": 13,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(33.3 + 15 - 36)) = 13 gelas",
+      "calculation_basis": "max(0, ceil(33.3) + 15 - 36) = 13 gelas",
       "data_label": "simulasi"
     },
     {
@@ -103,7 +103,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(42.0 + 16 - 86)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(42.0) + 16 - 86) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -131,7 +131,7 @@
       ],
       "recommended_restock": 55,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(48.3 + 15 - 9)) = 55 gelas",
+      "calculation_basis": "max(0, ceil(48.3) + 15 - 9) = 55 gelas",
       "data_label": "simulasi"
     },
     {
@@ -159,7 +159,7 @@
       ],
       "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(35.7 + 16 - 38)) = 14 gelas",
+      "calculation_basis": "max(0, ceil(35.7) + 16 - 38) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -187,7 +187,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(37.2 + 15 - 78)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(37.2) + 15 - 78) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -215,7 +215,7 @@
       ],
       "recommended_restock": 37,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(30.3 + 15 - 9)) = 37 gelas",
+      "calculation_basis": "max(0, ceil(30.3) + 15 - 9) = 37 gelas",
       "data_label": "simulasi"
     },
     {
@@ -243,7 +243,7 @@
       ],
       "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(28.8 + 16 - 31)) = 14 gelas",
+      "calculation_basis": "max(0, ceil(28.8) + 16 - 31) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -271,7 +271,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(38.7 + 15 - 80)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(38.7) + 15 - 80) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -299,7 +299,7 @@
       ],
       "recommended_restock": 54,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(47.1 + 15 - 9)) = 54 gelas",
+      "calculation_basis": "max(0, ceil(47.1) + 15 - 9) = 54 gelas",
       "data_label": "simulasi"
     },
     {
@@ -327,7 +327,7 @@
       ],
       "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(30.9 + 16 - 33)) = 14 gelas",
+      "calculation_basis": "max(0, ceil(30.9) + 16 - 33) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -355,7 +355,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(42.0 + 15 - 85)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(42.0) + 15 - 85) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -383,7 +383,7 @@
       ],
       "recommended_restock": 55,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(48.9 + 15 - 9)) = 55 gelas",
+      "calculation_basis": "max(0, ceil(48.9) + 15 - 9) = 55 gelas",
       "data_label": "simulasi"
     },
     {
@@ -411,7 +411,7 @@
       ],
       "recommended_restock": 25,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(61.2 + 27 - 64)) = 25 gelas",
+      "calculation_basis": "max(0, ceil(61.2) + 27 - 64) = 25 gelas",
       "data_label": "simulasi"
     },
     {
@@ -439,7 +439,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(55.8 + 26 - 119)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(55.8) + 26 - 119) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -467,7 +467,7 @@
       ],
       "recommended_restock": 89,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(77.1 + 27 - 16)) = 89 gelas",
+      "calculation_basis": "max(0, ceil(77.1) + 27 - 16) = 89 gelas",
       "data_label": "simulasi"
     },
     {
@@ -495,7 +495,7 @@
       ],
       "recommended_restock": 25,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(76.8 + 27 - 79)) = 25 gelas",
+      "calculation_basis": "max(0, ceil(76.8) + 27 - 79) = 25 gelas",
       "data_label": "simulasi"
     },
     {
@@ -523,7 +523,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(64.8 + 27 - 135)) = 0 botol",
+      "calculation_basis": "max(0, ceil(64.8) + 27 - 135) = 0 botol",
       "data_label": "simulasi"
     },
     {
@@ -551,7 +551,7 @@
       ],
       "recommended_restock": 84,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(72.3 + 28 - 17)) = 84 gelas",
+      "calculation_basis": "max(0, ceil(72.3) + 28 - 17) = 84 gelas",
       "data_label": "simulasi"
     },
     {
@@ -579,7 +579,7 @@
       ],
       "recommended_restock": 25,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(64.8 + 27 - 67)) = 25 gelas",
+      "calculation_basis": "max(0, ceil(64.8) + 27 - 67) = 25 gelas",
       "data_label": "simulasi"
     },
     {
@@ -607,7 +607,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(74.1 + 28 - 152)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(74.1) + 28 - 152) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -635,7 +635,7 @@
       ],
       "recommended_restock": 78,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(66.3 + 27 - 16)) = 78 gelas",
+      "calculation_basis": "max(0, ceil(66.3) + 27 - 16) = 78 gelas",
       "data_label": "simulasi"
     },
     {
@@ -663,7 +663,7 @@
       ],
       "recommended_restock": 26,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(73.8 + 28 - 76)) = 26 gelas",
+      "calculation_basis": "max(0, ceil(73.8) + 28 - 76) = 26 gelas",
       "data_label": "simulasi"
     },
     {
@@ -691,7 +691,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(76.2 + 27 - 155)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(76.2) + 27 - 155) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -719,7 +719,7 @@
       ],
       "recommended_restock": 78,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(66.9 + 27 - 16)) = 78 gelas",
+      "calculation_basis": "max(0, ceil(66.9) + 27 - 16) = 78 gelas",
       "data_label": "simulasi"
     },
     {
@@ -747,7 +747,7 @@
       ],
       "recommended_restock": 25,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(83.7 + 27 - 86)) = 25 gelas",
+      "calculation_basis": "max(0, ceil(83.7) + 27 - 86) = 25 gelas",
       "data_label": "simulasi"
     },
     {
@@ -775,7 +775,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(70.8 + 27 - 145)) = 0 gelas",
+      "calculation_basis": "max(0, ceil(70.8) + 27 - 145) = 0 gelas",
       "data_label": "simulasi"
     },
     {
@@ -803,7 +803,7 @@
       ],
       "recommended_restock": 58,
       "risk_status": "KRITIS",
-      "calculation_basis": "max(0, ceil(48.0 + 25 - 15)) = 58 porsi",
+      "calculation_basis": "max(0, ceil(48.0) + 25 - 15) = 58 porsi",
       "data_label": "simulasi"
     },
     {
@@ -831,7 +831,7 @@
       ],
       "recommended_restock": 27,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(87.3 + 29 - 90)) = 27 porsi",
+      "calculation_basis": "max(0, ceil(87.3) + 29 - 90) = 27 porsi",
       "data_label": "simulasi"
     },
     {
@@ -859,7 +859,7 @@
       ],
       "recommended_restock": 0,
       "risk_status": "AMAN",
-      "calculation_basis": "max(0, ceil(63.0 + 27 - 132)) = 0 porsi",
+      "calculation_basis": "max(0, ceil(63.0) + 27 - 132) = 0 porsi",
       "data_label": "simulasi"
     }
   ]

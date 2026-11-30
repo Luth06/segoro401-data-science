@@ -1,0 +1,34 @@
+=== LOG EKSEKUSI PIPELINE DATA SCIENCE — WARKOP SEGORO 401 ===
+Waktu eksekusi : 2026-11-30T21:46:42
+Root proyek    : D:\Engki\Kuliah\STUPEN\REPO
+
+[1. Seeding Database SQLite]
+SUKSES SEEDING: D:\Engki\Kuliah\STUPEN\REPO\integration_kit\warkop_segoro401_simulasi.db
+  master_menu  : 30 menu
+  transactions : 43,411 baris | 65,558 porsi | Rp 427,799,000
+
+[2. Generate Mock API AE]
+SUKSES: D:\Engki\Kuliah\STUPEN\REPO\contracts\mock_ae_response.json terbentuk ({'total_menu': 30, 'menu_kritis': 10, 'menu_waspada': 10, 'menu_aman': 10, 'total_unit_restock': 846}).
+
+[3. Uji Fallback Narasi Deterministik]
+[Mode Fallback Deterministik — Label Data: simulasi]
+1. Ringkasan Kinerja Historis: Total omzet tercatat sebesar Rp427.799.000 dengan rata-rata Rp2.363.530/hari dan total penjualan 65,558 porsi.
+2. Status Persediaan 3 Hari Ke Depan: Dari 30 menu aktif, terdapat 10 menu KRITIS, 10 menu WASPADA, dan 10 menu AMAN (20 menu disarankan restok).
+3. Prioritas Restok Teratas:
+- Milo (MNU-016): saran restok 89 gelas (estimasi 3 hari: 77.1 gelas, stok aman: 27, stok saat ini: 16).
+- Josua (MNU-019): saran restok 84 gelas (estimasi 3 hari: 72.3 gelas, stok aman: 28, stok saat ini: 17).
+- Aneka Pop Ice (MNU-022): saran restok 78 gelas (estimasi 3 hari: 66.3 gelas, stok aman: 27, stok saat ini: 16).
+- Segar Dingin (MNU-025): saran restok 78 gelas (estimasi 3 hari: 66.9 gelas, stok aman: 27, stok saat ini: 16).
+- Mi Goreng Telur (MNU-028): saran restok 58 porsi (estimasi 3 hari: 48.0 porsi, stok aman: 25, stok saat ini: 15).
+4. Catatan Keterbatasan: Seluruh angka historis berasal dari data simulasi (jam operasional dataset publik 07.00–20.59) dan belum merepresentasikan transaksi riil Warung Kopi Segoro 401. Gunakan hanya sebagai referensi demonstrasi MVP.
+
+[4. Ekspor 6 Grafik PNG]
+SUKSES: 6 grafik PNG berhasil diekspor ke 'D:\Engki\Kuliah\STUPEN\REPO\assets\charts'.
+
+[5. Validasi Otomatis MVP]
+=== HASIL VALIDASI OTOMATIS MODUL DATA SCIENCE ===
+[LULUS] CHK-01 Kelengkapan Artefak & DB -> Semua 8 artefak inti tersedia.
+[LULUS] CHK-02 Rekonsiliasi DB SQLite vs CSV -> menu=30, trx=43,411, porsi=65,558, omzet=Rp427,799,000
+[LULUS] CHK-03 Skema, Rumus, & 3 Status Smart Stock Advisor -> 30 menu lulus skema & rumus >= 0, status lengkap ['AMAN', 'KRITIS', 'WASPADA'], label simulasi valid.
+[LULUS] CHK-04 Skenario Edge-Case Stok & Spesifikasi ERR-01..04 -> 4/4 skenario batas stok lulus & 4 spesifikasi payload error siap tembak ke AE.
+[LULUS] CHK-05 Konsistensi Angka Fallback GenAI (Omzet & Porsi) -> Omzet=Rp427,799,000, porsi=65,558, disclaimer simulasi cocok 100%.
