@@ -36,6 +36,14 @@ def resolve_file(folder: str, filename: str) -> Path | None:
     return None
 
 
+def klasifikasi_risiko(current_stock: int, predicted_3d: float, safety_stock: int) -> str:
+    if current_stock <= safety_stock or current_stock < predicted_3d:
+        return "KRITIS"
+    if current_stock < (predicted_3d + safety_stock):
+        return "WASPADA"
+    return "AMAN"
+
+
 # ==============================================================================
 # 2. LOAD DATA BERSIH (CACHE AGAR RINGAN DI STREAMLIT CLOUD)
 # ==============================================================================
@@ -72,7 +80,7 @@ def load_datasets():
 
 
 def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
-    """Bangun mock prediksi 3 hari secara lokal bila mock_ae_response.json belum dibuat."""
+    """Bangun mock prediksi 3 hari lokal (memuat status KRITIS, WASPADA, dan AMAN)."""
     last_date = df_daily["date_dt"].max()
     horizon_dates = [(last_date + pd.Timedelta(days=i)).strftime("%Y-%m-%d") for i in range(1, 4)]
     recent_7d = (
@@ -82,21 +90,24 @@ def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
         .rename(columns={"daily_qty": "avg7"})
     )
     merged = df_menu.merge(recent_7d, on="menu_id", how="left").sort_values("menu_id").reset_index(drop=True)
-    multipliers = [0.25, 0.55, 1.0]
     recs = []
     for idx, row in merged.iterrows():
         avg_h = max(0.0, float(row["avg7"]))
         pred_d = round(avg_h, 1)
         pred_3d = round(pred_d * 3, 1)
         safe = int(row["safety_stock"])
-        curr = max(0, int(round(int(row["initial_stock"]) * multipliers[idx % 3])))
-        restock = int(max(0, math.ceil(pred_3d + safe - curr)))
-        if curr <= safe or curr < pred_3d:
-            risk = "KRITIS"
-        elif curr < (pred_3d + safe):
-            risk = "WASPADA"
+        kebutuhan = pred_3d + safe
+
+        skenario = idx % 3
+        if skenario == 0:
+            curr = max(0, int(round(safe * 0.6)))
+        elif skenario == 1:
+            curr = int(math.ceil(max(pred_3d, safe) + 2))
         else:
-            risk = "AMAN"
+            curr = int(math.ceil(kebutuhan + max(5, int(round(avg_h * 2)))))
+
+        restock = int(max(0, math.ceil(kebutuhan - curr)))
+        risk = klasifikasi_risiko(curr, pred_3d, safe)
         recs.append({
             "menu_id": row["menu_id"],
             "menu_name": row["menu_name"],
@@ -123,27 +134,50 @@ def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
     }
 
 
-def load_ae_payload(df_menu: pd.DataFrame, df_daily: pd.DataFrame, api_url: str) -> tuple[dict, str]:
-    """Coba ambil prediksi dari FastAPI AE; bila kosong/gagal, jatuh ke mock lokal."""
+def load_ae_payload(
+    df_menu: pd.DataFrame, df_daily: pd.DataFrame, api_url: str, http_method: str
+) -> tuple[dict, str]:
+    """Coba ambil prediksi dari FastAPI AE (GET/POST); bila kosong/gagal, jatuh ke mock lokal."""
+    p_mock = resolve_file("contracts", "mock_ae_response.json")
+    fallback_data = (
+        json.loads(p_mock.read_text(encoding="utf-8"))
+        if p_mock is not None
+        else build_inline_mock_ae(df_menu, df_daily)
+    )
+
     if api_url.strip():
         try:
-            resp = requests.get(api_url.strip(), timeout=5)
+            url = api_url.strip()
+            if http_method == "POST":
+                req_body = {
+                    "as_of_date": fallback_data.get("as_of_date", "2023-06-30"),
+                    "horizon_days": 3,
+                    "items": [
+                        {
+                            "menu_id": r["menu_id"],
+                            "current_stock": r["current_stock"],
+                            "safety_stock": r["safety_stock"],
+                        }
+                        for r in fallback_data.get("recommendations", [])
+                    ],
+                }
+                resp = requests.post(url, json=req_body, timeout=6)
+            else:
+                resp = requests.get(url, timeout=6)
+
             resp.raise_for_status()
             data = resp.json()
             if "recommendations" in data and isinstance(data["recommendations"], list):
-                return data, f"Terhubung ke Live FastAPI AE ({api_url.strip()})"
-            return build_inline_mock_ae(df_menu, df_daily), (
+                return data, f"Terhubung ke Live FastAPI AE ({http_method} {url})"
+            return fallback_data, (
                 "Respons API AE tidak memiliki field `recommendations`. Beralih ke mode fallback simulasi."
             )
         except Exception as err:
-            p_mock = resolve_file("contracts", "mock_ae_response.json")
-            fallback = json.loads(p_mock.read_text(encoding="utf-8")) if p_mock else build_inline_mock_ae(df_menu, df_daily)
-            return fallback, f"Layanan API AE belum tersedia/timeout ({err}). Menampilkan mode fallback simulasi."
+            return fallback_data, f"Layanan API AE belum tersedia/timeout ({err}). Menampilkan mode fallback simulasi."
 
-    p_mock = resolve_file("contracts", "mock_ae_response.json")
     if p_mock is not None:
-        return json.loads(p_mock.read_text(encoding="utf-8")), "Mode Pra-Integrasi (contracts/mock_ae_response.json)"
-    return build_inline_mock_ae(df_menu, df_daily), "Mode Fallback Baseline DS (Lokal)"
+        return fallback_data, "Mode Pra-Integrasi (contracts/mock_ae_response.json)"
+    return fallback_data, "Mode Fallback Baseline DS (Lokal)"
 
 
 def buat_narasi_fallback(omzet: int, rata_omzet: float, porsi: int, ae_payload: dict) -> str:
@@ -154,6 +188,7 @@ def buat_narasi_fallback(omzet: int, rata_omzet: float, porsi: int, ae_payload: 
     )
     kritis = sum(1 for r in recs if r.get("risk_status") == "KRITIS")
     waspada = sum(1 for r in recs if r.get("risk_status") == "WASPADA")
+    aman = sum(1 for r in recs if r.get("risk_status") == "AMAN")
 
     baris = [
         f"- **{r['menu_name']} ({r['menu_id']})**: saran restok **{r['recommended_restock']} {r['unit']}** "
@@ -167,7 +202,8 @@ def buat_narasi_fallback(omzet: int, rata_omzet: float, porsi: int, ae_payload: 
         f"1. **Kinerja Periode Terpilih:** Total omzet tercatat **{fmt_rp(omzet)}** "
         f"(rata-rata **{fmt_rp(rata_omzet)}/hari aktif**) dengan volume **{porsi:,} porsi/gelas**.\n"
         f"2. **Status Persediaan 3 Hari Ke Depan:** Dari {len(recs)} menu aktif, terdapat "
-        f"**{kritis} menu KRITIS** dan **{waspada} menu WASPADA** ({len(perlu)} menu perlu restok).\n"
+        f"**{kritis} menu KRITIS**, **{waspada} menu WASPADA**, dan **{aman} menu AMAN** "
+        f"({len(perlu)} menu disarankan restok).\n"
         f"3. **5 Prioritas Restok Teratas:**\n{daftar_str}\n\n"
         f"> *Catatan Keterbatasan:* Seluruh angka berasal dari data simulasi (jam operasional dataset publik "
         f"07.00–20.59) dan belum merepresentasikan transaksi riil Warung Kopi Segoro 401."
@@ -225,6 +261,7 @@ with st.sidebar:
 
     st.divider()
     st.subheader("Koneksi API Tim AE (Opsional)")
+    http_method_input = st.radio("Metode HTTP Endpoint AE", ["GET", "POST"], horizontal=True)
     api_url_input = st.text_input(
         "Endpoint FastAPI Smart Stock Advisor",
         value="",
@@ -276,7 +313,7 @@ tab1, tab2, tab3, tab4 = st.tabs([
 ])
 
 # ------------------------------------------------------------------------------
-# TAB 1: PERFORMA MENU & KATEGORI (Sub-bab 6.1 & 6.2)
+# TAB 1: PERFORMA MENU & KATEGORI
 # ------------------------------------------------------------------------------
 with tab1:
     col_l, col_r = st.columns([1.2, 1])
@@ -350,7 +387,7 @@ with tab1:
         st.plotly_chart(fig_tp, use_container_width=True)
 
 # ------------------------------------------------------------------------------
-# TAB 2: TREN WAKTU, WEEKDAY VS WEEKEND, & JAM SIBUK (Sub-bab 6.3 - 6.5)
+# TAB 2: TREN HARIAN, TREN BULANAN, WEEKDAY VS WEEKEND, & JAM SIBUK
 # ------------------------------------------------------------------------------
 with tab2:
     tren = (
@@ -360,24 +397,48 @@ with tab2:
     )
     tren["ma7"] = tren["omzet"].rolling(7, min_periods=1).mean()
 
-    fig_tren = go.Figure()
-    fig_tren.add_trace(go.Scatter(
-        x=tren["date_dt"], y=tren["omzet"],
-        mode="lines", name="Omzet Harian (Historis Simulasi)",
-        line=dict(color="#90CAF9", width=1.5),
-    ))
-    fig_tren.add_trace(go.Scatter(
-        x=tren["date_dt"], y=tren["ma7"],
-        mode="lines", name="Rata-rata Bergerak 7 Hari (MA-7)",
-        line=dict(color="#0D47A1", width=2.8),
-    ))
-    fig_tren.update_layout(
-        title="Tren Omzet Harian & MA-7 (Data Historis Simulasi)",
-        xaxis_title="Tanggal",
-        yaxis_title="Omzet Harian (IDR)",
-        hovermode="x unified",
-    )
-    st.plotly_chart(fig_tren, use_container_width=True)
+    tr_l, tr_r = st.columns([1.45, 1])
+    with tr_l:
+        fig_tren = go.Figure()
+        fig_tren.add_trace(go.Scatter(
+            x=tren["date_dt"], y=tren["omzet"],
+            mode="lines", name="Omzet Harian (Historis Simulasi)",
+            line=dict(color="#90CAF9", width=1.5),
+        ))
+        fig_tren.add_trace(go.Scatter(
+            x=tren["date_dt"], y=tren["ma7"],
+            mode="lines", name="Rata-rata Bergerak 7 Hari (MA-7)",
+            line=dict(color="#0D47A1", width=2.8),
+        ))
+        fig_tren.update_layout(
+            title="Tren Omzet Harian & MA-7 (Data Historis Simulasi)",
+            xaxis_title="Tanggal",
+            yaxis_title="Omzet Harian (IDR)",
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig_tren, use_container_width=True)
+
+    with tr_r:
+        bulan_map = {1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "Mei", 6: "Jun"}
+        tren_bln = (
+            tren.groupby("month", as_index=False)
+            .agg(omzet=("omzet", "sum"), porsi=("porsi", "sum"))
+            .sort_values("month")
+        )
+        tren_bln["bulan_label"] = tren_bln["month"].map(bulan_map).fillna(tren_bln["month"].astype(str))
+        fig_bln = px.bar(
+            tren_bln,
+            x="bulan_label",
+            y="omzet",
+            text=tren_bln["omzet"].apply(lambda v: f"Rp{v/1e6:.1f} jt"),
+            title="Total Omzet Bulanan (Simulasi)",
+            labels={"bulan_label": "Bulan", "omzet": "Total Omzet (IDR)"},
+            color="omzet",
+            color_continuous_scale="Blues",
+        )
+        fig_bln.update_layout(coloraxis_showscale=False)
+        fig_bln.update_traces(textposition="outside")
+        st.plotly_chart(fig_bln, use_container_width=True)
 
     t_l, t_r = st.columns(2)
     with t_l:
@@ -422,7 +483,7 @@ with tab2:
         st.plotly_chart(fig_jam, use_container_width=True)
 
 # ------------------------------------------------------------------------------
-# TAB 3: STABILITAS PERMINTAAN (CV) & MASTER STOK (Sub-bab 6.6)
+# TAB 3: STABILITAS PERMINTAAN (CV) & MASTER STOK
 # ------------------------------------------------------------------------------
 with tab3:
     cv_df = (
@@ -468,10 +529,10 @@ with tab3:
     )
 
 # ------------------------------------------------------------------------------
-# TAB 4: PREDIKSI 3 HARI (HISTORIS VS AI) & SMART STOCK ADVISOR
+# TAB 4: PREDIKSI 3 HARI (TOTAL GERAI & PER MENU) + SIMULATOR RESTOK
 # ------------------------------------------------------------------------------
 with tab4:
-    ae_payload, status_sumber = load_ae_payload(df_menu, df_daily, api_url_input)
+    ae_payload, status_sumber = load_ae_payload(df_menu, df_daily, api_url_input, http_method_input)
     st.info(f"**Sumber Data Prediksi:** {status_sumber} · **Label Data:** `{ae_payload.get('data_label', 'simulasi')}`")
 
     recs_df = pd.DataFrame(ae_payload.get("recommendations", []))
@@ -489,51 +550,117 @@ with tab4:
         s3.metric("Menu AMAN", int((recs_df["risk_status"] == "AMAN").sum()))
         s4.metric("Total Saran Restok (Unit)", int(recs_df["recommended_restock"].sum()))
 
-        # Grafik Pemisahan Jelas: Data Historis (Solid) vs Prediksi AI 3 Hari (Putus-putus)
-        st.subheader("Perbandingan Data Historis (Simulasi) vs Prediksi AI 3 Hari")
-        menu_pilih = st.selectbox(
-            "Pilih Menu untuk Melihat Grafik Historis vs Prediksi H+1 s.d. H+3",
-            options=recs_df["menu_name"].tolist(),
+        # Grafik 1: Proyeksi Total Gerai 3 Hari vs Historis 14 Hari Terakhir
+        st.subheader("1. Proyeksi Total Permintaan Gerai (Seluruh Menu Terfilter)")
+        filtered_ids = set(recs_df["menu_id"])
+        hist_total = (
+            df_daily[df_daily["menu_id"].isin(filtered_ids)]
+            .groupby("date", as_index=False)["daily_qty"]
+            .sum()
+            .sort_values("date")
+            .tail(14)
         )
-        row_pred = recs_df[recs_df["menu_name"] == menu_pilih].iloc[0]
-        hist_menu = (
-            df_daily[df_daily["menu_id"] == row_pred["menu_id"]]
-            .sort_values("date_dt")
-            .tail(21)
+        fc_agg = {}
+        for _, r in recs_df.iterrows():
+            for item in r.get("daily_forecast", []):
+                fc_agg[item["date"]] = fc_agg.get(item["date"], 0.0) + float(item["predicted_qty"])
+        fc_total_df = pd.DataFrame(
+            [{"date": d, "pred": round(v, 1)} for d, v in sorted(fc_agg.items())]
         )
-        fc_list = row_pred.get("daily_forecast", [])
-        fc_df = pd.DataFrame(fc_list)
 
-        fig_split = go.Figure()
-        fig_split.add_trace(go.Scatter(
-            x=hist_menu["date"],
-            y=hist_menu["daily_qty"],
-            mode="lines+markers",
-            name="Data Historis (Simulasi — 21 Hari Terakhir)",
+        fig_store = go.Figure()
+        fig_store.add_trace(go.Scatter(
+            x=hist_total["date"], y=hist_total["daily_qty"],
+            mode="lines+markers", name="Total Penjualan Historis (Simulasi)",
             line=dict(color="#1565C0", width=2.5),
         ))
-        if not fc_df.empty:
-            # Sambungkan titik terakhir historis ke titik prediksi H+1 agar transisi terlihat jelas
-            bridge_x = [hist_menu["date"].iloc[-1]] + fc_df["date"].tolist()
-            bridge_y = [float(hist_menu["daily_qty"].iloc[-1])] + fc_df["predicted_qty"].tolist()
-            fig_split.add_trace(go.Scatter(
-                x=bridge_x,
-                y=bridge_y,
-                mode="lines+markers",
-                name="Prediksi AI (Horizon 3 Hari — Simulasi)",
+        if not fc_total_df.empty and not hist_total.empty:
+            fig_store.add_trace(go.Scatter(
+                x=[hist_total["date"].iloc[-1]] + fc_total_df["date"].tolist(),
+                y=[float(hist_total["daily_qty"].iloc[-1])] + fc_total_df["pred"].tolist(),
+                mode="lines+markers", name="Total Prediksi AI (H+1 s.d. H+3 — Simulasi)",
                 line=dict(color="#E65100", width=2.8, dash="dash"),
                 marker=dict(symbol="diamond", size=9),
             ))
-        fig_split.update_layout(
-            title=f"Historis vs Prediksi Permintaan 3 Hari — {menu_pilih} ({row_pred['menu_id']})",
+        fig_store.update_layout(
+            title="Agregasi Penjualan Historis vs Proyeksi Total 3 Hari ke Depan (Unit)",
             xaxis_title="Tanggal",
-            yaxis_title=f"Kuantitas ({row_pred['unit']})",
+            yaxis_title="Total Unit Terjual",
             hovermode="x unified",
         )
-        st.plotly_chart(fig_split, use_container_width=True)
+        st.plotly_chart(fig_store, use_container_width=True)
+
+        # Grafik 2 & Simulator Interaktif Per Menu (Cocok untuk Demo UMKM)
+        st.subheader("2. Detail Per Menu & Simulator Hitung Restok Interaktif")
+        sim_l, sim_r = st.columns([1.6, 1])
+
+        with sim_l:
+            menu_pilih = st.selectbox(
+                "Pilih Menu untuk Inspeksi Prediksi & Simulasi Stok",
+                options=recs_df["menu_name"].tolist(),
+            )
+            row_pred = recs_df[recs_df["menu_name"] == menu_pilih].iloc[0]
+            hist_menu = (
+                df_daily[df_daily["menu_id"] == row_pred["menu_id"]]
+                .sort_values("date_dt")
+                .tail(21)
+            )
+            fc_df = pd.DataFrame(row_pred.get("daily_forecast", []))
+
+            fig_split = go.Figure()
+            fig_split.add_trace(go.Scatter(
+                x=hist_menu["date"],
+                y=hist_menu["daily_qty"],
+                mode="lines+markers",
+                name="Data Historis (Simulasi — 21 Hari)",
+                line=dict(color="#1565C0", width=2.5),
+            ))
+            if not fc_df.empty:
+                fig_split.add_trace(go.Scatter(
+                    x=[hist_menu["date"].iloc[-1]] + fc_df["date"].tolist(),
+                    y=[float(hist_menu["daily_qty"].iloc[-1])] + fc_df["predicted_qty"].tolist(),
+                    mode="lines+markers",
+                    name="Prediksi AI (H+1 s.d. H+3 — Simulasi)",
+                    line=dict(color="#E65100", width=2.8, dash="dash"),
+                    marker=dict(symbol="diamond", size=9),
+                ))
+            fig_split.update_layout(
+                title=f"Historis vs Prediksi 3 Hari — {menu_pilih} ({row_pred['menu_id']})",
+                xaxis_title="Tanggal",
+                yaxis_title=f"Kuantitas ({row_pred['unit']})",
+                hovermode="x unified",
+            )
+            st.plotly_chart(fig_split, use_container_width=True)
+
+        with sim_r:
+            st.markdown("#### Simulator Rumus *Smart Stock Advisor*")
+            st.caption("Ubah angka sisa stok di bawah ini saat demo untuk melihat perubahan saran belanja secara langsung:")
+            sim_stok = st.number_input(
+                f"Simulasi Sisa Stok Sekarang ({row_pred['unit']})",
+                min_value=0,
+                max_value=500,
+                value=int(row_pred["current_stock"]),
+                step=1,
+            )
+            pred_val = float(row_pred["predicted_3d_qty"])
+            safe_val = int(row_pred["safety_stock"])
+            sim_restock = int(max(0, math.ceil(pred_val + safe_val - sim_stok)))
+            sim_status = klasifikasi_risiko(sim_stok, pred_val, safe_val)
+
+            st.metric(
+                f"Saran Belanja / Restok ({row_pred['unit']})",
+                f"{sim_restock} {row_pred['unit']}",
+                f"Status: {sim_status}",
+            )
+            st.code(
+                f"Rumus:\nmax(0, ceil(Prediksi_3_Hari + Safety_Stock - Sisa_Stok))\n"
+                f"= max(0, ceil({pred_val} + {safe_val} - {sim_stok}))\n"
+                f"= {sim_restock} {row_pred['unit']} [{sim_status}]",
+                language="text",
+            )
 
         # Tabel Smart Stock Advisor
-        st.subheader("Tabel Rekomendasi Restok (Smart Stock Advisor)")
+        st.subheader("3. Tabel Rekomendasi Restok 30 Menu (Smart Stock Advisor)")
         tampil_cols = [
             "menu_id", "menu_name", "category", "risk_status",
             "current_stock", "safety_stock", "predicted_3d_qty",
@@ -546,6 +673,6 @@ with tab4:
             hide_index=True,
         )
 
-        # Ringkasan Narasi Deterministik (Fallback GenAI Business Insight)
-        st.subheader("Business Insight & Ringkasan Rekomendasi")
+        # Ringkasan Narasi Deterministik
+        st.subheader("4. Business Insight & Ringkasan Rekomendasi")
         st.markdown(buat_narasi_fallback(total_omzet, rata_omzet_hari, total_porsi, ae_payload))

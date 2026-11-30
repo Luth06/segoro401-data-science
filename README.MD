@@ -1,0 +1,168 @@
+# Modul Data Science — Aplikasi Kasir Pintar Warung Kopi Segoro 401
+
+**Capstone Project Asah 2026 · Tim A26-CS253 (SBY ON TOP)**  
+**Mitra UMKM:** Warung Kopi Segoro 401 (F&B — Surabaya; PIC: Latiffah Hannim)  
+**Tim Data Science (DS):**
+- Dian Faradis (`ds296b6y0448`)
+- Muhammad Zulham Nur Zacky (`ds296b6y1289`)
+
+**Anggota Lintas Peran:**
+- **Full-Stack (FS):** Kiel Alfarez Limbong (`fs296b6y0898`), Dhamar Rizky Ananda (`fs296b6y1863`)
+- **AI Engineer (AE):** John Edward Simanjuntak (`ae296b6y0844`), Adyatma Fikri (`ae004b6y0260`)
+
+---
+
+## 1. Latar Belakang Masalah UMKM & Peran Data
+Berdasarkan wawancara dengan pemilik Warung Kopi Segoro 401 (23 Oktober 2026) dan analisis *5 Whys*, terdapat tiga persoalan utama operasional harian:
+1. **Pencatatan pesanan manual berbasis kertas:** Rawan memicu *human error* saat jam ramai (frekuensi sekitar 7/10), menyebabkan pemilik menanggung kerugian penggantian pesanan yang keliru.
+2. **Omzet harian dan bulanan tidak terekam rapi:** Catatan kertas bersifat sementara sehingga pemilik kesulitan mengevaluasi performa penjualan maupun menu penyumbang omzet utama.
+3. **Pemantauan stok belum terstruktur:** Pengecekan persediaan dilakukan manual tanpa data laju konsumsi harian maupun batas stok aman (*safety stock*).
+
+**Peran Data Science:** Karena UMKM belum memiliki riwayat transaksi digital, tim DS menyiapkan dataset simulasi bersih yang dipetakan ke **30 menu riil Warung Kopi Segoro 401** beserta kontrak data dan kamus data untuk mendukung:
+- **Tim Full-Stack (FS):** *Seeding* database transaksi, katalog master menu, stok awal, serta agregasi grafik dasbor web.
+- **Tim AI Engineer (AE):** Pelatihan dan evaluasi model *Demand Forecasting* 3 hari ke depan serta perhitungan *Smart Stock Advisor*.
+
+---
+
+## 2. Sumber Data & Keterbatasan Simulasi (Wajib Diperhatikan)
+- **Dataset Mentah:** *Coffee Shop Sales Dataset* oleh Srimathy Sivanessan ([Kaggle](https://www.kaggle.com/datasets/srisyra02/coffee-shop-sales-dataset), lisensi publik / CC0).
+- **Status Data:** **DATA SIMULASI (`data_label = 'simulasi'`)** — bukan transaksi riil Warung Kopi Segoro 401.
+- **Keterbatasan Operasional:**
+  1. Rentang jam transaksi mengikuti pola dataset publik (**07.00–20.59**), sehingga belum merepresentasikan keramaian sesi malam aktual Warkop Segoro 401.
+  2. Data hanya mencakup harga jual (*unit_price*) dan omzet kotor (*total_price*), belum mencakup Harga Pokok Penjualan (HPP) maupun laba bersih (*net profit*).
+  3. Seluruh angka analitik dan prediksi AI **hanya digunakan untuk demonstrasi MVP** dan **tidak boleh dijadikan dasar keputusan pembelian stok riil** sebelum divalidasi dengan data transaksi asli UMKM minimal 2–4 minggu operasional.
+
+---
+
+## 3. Metodologi *Data Wrangling*, Audit Keseimbangan Data, & *Preprocessing*
+Seluruh tahapan terdokumentasi di `notebooks/01_ds_minggu1_warkop_segoro401_final_v7_ae_ready.ipynb` (54 sel, 20 aturan validasi lintas tabel):
+1. **Seleksi 1 Cabang Representatif:** Dataset mentah (149.116 baris, 3 cabang New York) disaring ke 1 cabang dengan hari aktif penuh dan volume paling realistis untuk 1 gerai warkop (`store_id = 5` / *Lower Manhattan*, periode 1 Januari – 30 Juni 2023 / **181 hari**).
+2. **Filter Kategori Siap Saji:** Mempertahankan 4 kategori (`Coffee`, `Tea`, `Drinking Chocolate`, `Bakery`) dan membuang kategori non-warkop (`Coffee beans`, `Branded`, `Loose Tea`, `Flavours`, `Packaged Chocolate`), menghasilkan **43.411 baris transaksi bersih**.
+3. **Pemetaan Deterministik & Audit Keseimbangan Antarkelas (30 Menu):**
+   - Seluruh `product_detail` dipetakan menggunakan pola *snake/zig-zag allocation* ke **30 menu aktual Warkop Segoro 401** (`MNU-001` s.d. `MNU-030`) agar tidak terjadi ketimpangan frekuensi ekstrem antar menu (*imbalanced class*).
+   - Hasil audit kepadatan (Sub-bab 4.5 notebook `v7`) menunjukkan seluruh 30 menu memiliki cakupan hari aktif yang merata sepanjang 181 hari (tanpa menu mati/kosong), sehingga tidak diperlukan oversampling sintetis (SMOTE) yang berisiko merusak urutan kronologis deret waktu.
+4. **Pembentukan *Complete Daily Grid* & Split Kronologis Anti-*Leakage*:**
+   - Membentuk grid lengkap `181 hari × 30 menu = 5.430 baris` (hari tanpa transaksi diisi `0`), fitur kalender (`day_of_week`, `is_weekend`, `month`, `day_of_month`), fitur historis (`lag_1`, `lag_2`, `lag_3`, `lag_7`, `rolling_mean_3`, `rolling_mean_7`, `rolling_std_7` berbasis `shift(1)`), target 3 hari (`target_next_3d_qty`), serta flag batas horizon (`is_valid_3d_train`, `is_valid_3d_eval`).
+   - Pembagian kronologis **80% `train` (`<= 2023-05-24`)** dan **20% `test` (`> 2023-05-24`)**. Parameter `safety_stock` dan `initial_stock` dihitung murni dari partisi `train` (`train_avg_daily_qty`) untuk mencegah *data leakage*.
+5. **Benchmark Awal (*Dry-Run* AE):** Notebook `v7` (Sub-bab 4.7) menyediakan uji patokan awal pada partisi `test` menggunakan *Baseline (3 × Rolling-7)* dan *Ridge Regression* (tersimpan di `contracts/data_contract_summary.json` pada bagian `ae_benchmark_3d`) sebagai referensi minimal evaluasi 2 model tim AE.
+
+---
+
+## 4. Struktur Repositori & Artefak Utama
+
+```text
+segoro401-data-science/
+├── data/
+│   ├── simulasi_transaksi_warkop_segoro401.csv          # 43.411 baris transaksi bersih (untuk FS)
+│   ├── simulasi_master_menu_warkop_segoro401.csv          # 30 katalog menu + parameter stok (untuk FS & AE)
+│   └── simulasi_agregasi_harian_ae_warkop_segoro401.csv   # 5.430 baris deret waktu harian (untuk AE)
+├── contracts/
+│   ├── data_contract_summary.json                         # Skema tipe data, fitur AE, benchmark, & payload
+│   ├── ringkasan_insight_visualisasi_warkop_segoro401.json # Agregasi KPI & temuan bisnis siap pakai dasbor
+│   ├── mock_ae_response.json                              # Kontrak mock respons Smart Stock Advisor
+│   └── ae_edge_cases.json                                 # Skenario uji batas stok & payload error API
+├── notebooks/
+│   └── 01_ds_minggu1_warkop_segoro401_final_v7_ae_ready.ipynb
+├── scripts/
+│   ├── export_charts.py                                   # Ekspor 6 grafik PNG resolusi tinggi
+│   └── validate_mvp.py                                    # Validator otomatis lokal & endpoint live FS/AE
+├── integration_kit/
+│   ├── seed_schema.sql                                    # DDL tabel master_menu, transactions, & stock_logs
+│   ├── seed_db.py                                         # Impor & rekonsiliasi CSV -> SQLite/RDBMS
+│   ├── generate_mock_ae.py                                # Generator kontrak JSON prediksi 3 hari
+│   └── fallback_insight.py                                # Narasi Business Insight deterministik (anti-halusinasi)
+├── assets/charts/                                         # Grafik PNG hasil analisis bisnis
+├── docs/
+│   ├── panduan_interpretasi_umkm.md                       # Panduan pengguna (pemilik UMKM)
+│   ├── form_feedback_demo_umkm.md                         # Lembar evaluasi demonstrasi Minggu 4
+│   └── laporan_pengujian_minggu3_4.md                     # Bukti uji konsistensi & integrasi end-to-end
+├── app.py                                                 # Dasbor interaktif Streamlit (integrasi & Side Quest)
+├── requirements.txt
+└── README.md
+```
+
+---
+
+## 5. Kamus Data (*Data Dictionary*)
+
+### A. `simulasi_transaksi_warkop_segoro401.csv` (43.411 baris)
+| Kolom | Tipe | Contoh | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `transaction_id` | `int64` | `1` | Primary Key unik berurutan per baris item terjual. |
+| `datetime` | `datetime64` | `2023-01-01 07:06:11` | Waktu transaksi ISO 8601 (terurut kronologis). |
+| `order_date` | `string` | `2023-01-01` | Tanggal (`YYYY-MM-DD`) untuk filter laporan omzet FS. |
+| `menu_id` | `string` | `MNU-001` | Foreign Key ke `master_menu` (`MNU-001` s.d. `MNU-030`). |
+| `menu_name` | `string` | `White Kopi` | Nama menu riil Warkop Segoro 401. |
+| `category` | `string` | `Minuman Panas` | Kategori (`Minuman Panas`, `Minuman Dingin`, `Mie Instan`, `Nasi Segoro`). |
+| `unit` | `string` | `gelas` | Satuan penjualan/stok (`gelas`, `botol`, `porsi`). |
+| `quantity` | `int64` | `2` | Jumlah unit dibeli (`> 0`). |
+| `unit_price` | `int64` | `5000` | Harga satuan dalam Rupiah (IDR). |
+| `total_price` | `int64` | `10000` | Nilai transaksi (`quantity * unit_price`) dalam IDR. |
+| `payment_method` | `string` | `Tunai` | Metode pembayaran simulasi (`Tunai` 65% / `QRIS Dinamis` 35%). |
+| `data_label` | `string` | `simulasi` | Penanda eksplisit data simulasi. |
+
+### B. `simulasi_master_menu_warkop_segoro401.csv` (30 baris)
+| Kolom | Tipe | Contoh | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `menu_id` | `string` | `MNU-001` | Primary Key kode menu (`MNU-001` s.d. `MNU-030`). |
+| `menu_name` | `string` | `White Kopi` | Nama menu untuk kasir & dasbor. |
+| `category` | `string` | `Minuman Panas` | Kategori menu. |
+| `unit` | `string` | `gelas` | Satuan stok (`gelas`, `botol`, `porsi`). |
+| `unit_price` | `int64` | `5000` | Harga jual satuan (IDR). |
+| `avg_daily_qty` | `float64` | `12.45` | Rata-rata penjualan harian historis (181 hari). |
+| `train_avg_daily_qty` | `float64` | `11.80` | Rata-rata harian khusus partisi `train` (dasar stok anti-*leakage*). |
+| `active_days` | `int64` | `178` | Jumlah hari menu terjual minimal 1 unit. |
+| `total_qty` | `int64` | `2254` | Total unit terjual selama 181 hari simulasi. |
+| `safety_stock` | `int64` | `24` | Batas stok aman (`ceil(2 * train_avg_daily_qty)`, min 5). |
+| `initial_stock` | `int64` | `59` | Stok awal *seeding* DB (`ceil(5 * train_avg_daily_qty)`, min 15). |
+| `data_label` | `string` | `simulasi` | Penanda data simulasi. |
+
+### C. `simulasi_agregasi_harian_ae_warkop_segoro401.csv` (5.430 baris)
+Memuat kolom deret waktu lengkap (`date`, `menu_id`, `menu_name`, `category`, `unit`, `unit_price`, `daily_transactions`, `daily_qty`, `daily_revenue`), fitur kalender (`day_of_week`, `is_weekend`, `month`, `day_of_month`), fitur *lag/rolling* bebas *leakage*, target 3 hari (`target_next_3d_qty`), flag horizon (`is_valid_3d_train`, `is_valid_3d_eval`), `split` (`train`/`test`), dan `data_label`.
+
+---
+
+## 6. Panduan Penggunaan Artefak (Tim FS & AE)
+- **Untuk Tim Full-Stack (FS):**
+  1. Gunakan `integration_kit/seed_schema.sql` dan `integration_kit/seed_db.py` untuk mengimpor `simulasi_master_menu_warkop_segoro401.csv` dan `simulasi_transaksi_warkop_segoro401.csv` ke database aplikasi (pada aplikasi produksi multi-item struk, kelompokkan item checkout melalui tabel header `orders` dan catat mutasi stok di `stock_logs`).
+  2. Gunakan `contracts/ringkasan_insight_visualisasi_warkop_segoro401.json` sebagai acuan angka KPI awal dan `contracts/mock_ae_response.json` untuk merakit UI *Smart Stock Advisor*.
+  3. Opsi cepat dasbor analitik: jalankan atau sematkan aplikasi Streamlit (`app.py`) via `<iframe>`.
+- **Untuk Tim AI Engineer (AE):**
+  1. Gunakan `data/simulasi_agregasi_harian_ae_warkop_segoro401.csv` (filter `split == 'train'` dan `is_valid_3d_train == 1` untuk latih; `split == 'test'` dan `is_valid_3d_eval == 1` untuk evaluasi MAE/RMSE horizon 3 hari).
+  2. Gunakan `safety_stock` pada `simulasi_master_menu_warkop_segoro401.csv` untuk rumus *Smart Stock Advisor*: `recommended_restock = max(0, ceil(predicted_3d_qty + safety_stock - current_stock))`.
+  3. Impor `integration_kit/fallback_insight.py` sebagai cadangan narasi deterministik apabila API LLM gagal/timeout, dan uji ketahanan API terhadap `contracts/ae_edge_cases.json`.
+
+---
+
+## 7. Ringkasan Temuan Analisis Bisnis (Data Simulasi 181 Hari)
+- **KPI Utama:** Total omzet simulasi sebesar **Rp427.799.000** (~**Rp427,8 juta**; rata-rata **Rp2.363.530/hari**; **65.558 porsi/gelas** terjual dalam **43.411 baris transaksi**).
+- **Kontribusi Kategori & Top Menu:** Kategori **Minuman Dingin** menyumbang **59,1%** dari total omzet. Menu penyumbang omzet tertinggi adalah **Nasi Lodeh Telur Tempe (8,2%)** dan **Mi Kuah Telur (8,2%)**.
+- **Pola Hari & Jam Sibuk:** Performa akhir pekan terhadap hari kerja relatif seimbang (**rasio *weekend*/*weekday* = 0,98x**). Pada data simulasi, puncak transaksi terjadi pada **pukul 10.00** (rentang dataset publik 07.00–20.59).
+- **Stabilitas Permintaan (*Coefficient of Variation* / CV):** Menu paling stabil adalah **Mi Goreng Telur (CV = 0,40)**, sedangkan menu paling fluktuatif adalah **Drink Beng-Beng (CV = 0,66)** sehingga memerlukan pengawasan *safety stock* lebih ketat.
+
+![KPI Kategori](assets/charts/6_1_kpi_kategori.png)
+![Top 10 Menu](assets/charts/6_2_top10_menu.png)
+![Tren Penjualan](assets/charts/6_3_tren_harian_bulanan.png)
+![Weekday vs Weekend](assets/charts/6_4_weekday_vs_weekend.png)
+![Jam Sibuk](assets/charts/6_5_jam_sibuk.png)
+![Stabilitas CV](assets/charts/6_6_stabilitas_cv_stok.png)
+
+---
+
+## 8. Cara Reproduksi & Menjalankan Dasbor Analitik Lokal
+```bash
+pip install -r requirements.txt
+python scripts/export_charts.py
+python integration_kit/seed_db.py
+python integration_kit/generate_mock_ae.py
+python scripts/validate_mvp.py
+python -m streamlit run app.py
+```
+
+---
+
+## 9. Hasil Uji Konsistensi & Status Integrasi Akhir (Diisi Minggu 3–4)
+- **Tautan Dasbor Streamlit:** `[Isi setelah deploy ke Streamlit Cloud]`
+- **Tautan Aplikasi Kasir Web (FS):** `[Isi setelah deploy tim FS]`
+- **Tautan REST API Model (AE):** `[Isi setelah deploy tim AE]`
+- **Status Rekonsiliasi Angka Kasir, Stok, Laporan Omzet, & Dasbor:** `[Lulus / Catatan uji Minggu 3–4]`

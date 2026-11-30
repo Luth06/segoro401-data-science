@@ -1,4 +1,16 @@
+-- ============================================================================
 -- Skema Database Aplikasi Kasir Pintar — Warung Kopi Segoro 401
+-- Tim A26-CS253 (SBY ON TOP) | Kontrak Data DS -> FS
+--
+-- CATATAN ARSITEKTUR UNTUK TIM FS:
+-- 1. Tabel `transactions` di bawah menampung data historis simulasi (1 baris =
+--    1 item terjual) agar langsung sinkron dengan CSV DS & dasbor analitik.
+-- 2. Untuk checkout kasir multi-item di aplikasi produksi, FS dapat membuat
+--    tabel header `orders` (order_id, datetime, total_amount, paid_amount,
+--    change_amount, payment_method) yang berelasi 1-ke-banyak ke `transactions`
+--    (sebagai detail item struk) dan mencatat mutasi stok di `stock_logs`.
+-- ============================================================================
+
 CREATE TABLE IF NOT EXISTS master_menu (
     menu_id         VARCHAR(16) PRIMARY KEY,
     menu_name       VARCHAR(100) NOT NULL,
@@ -30,6 +42,18 @@ CREATE TABLE IF NOT EXISTS transactions (
     FOREIGN KEY (menu_id) REFERENCES master_menu(menu_id)
 );
 
+CREATE TABLE IF NOT EXISTS stock_logs (
+    log_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    menu_id         VARCHAR(16)  NOT NULL,
+    change_type     VARCHAR(20)  NOT NULL CHECK (change_type IN ('INITIAL', 'RESTOCK_IN', 'SALE_OUT', 'ADJUSTMENT')),
+    qty_change      INTEGER      NOT NULL,
+    stock_after     INTEGER      NOT NULL CHECK (stock_after >= 0),
+    note            TEXT,
+    created_at      TEXT         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (menu_id) REFERENCES master_menu(menu_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_trx_order_date ON transactions(order_date);
 CREATE INDEX IF NOT EXISTS idx_trx_menu_id    ON transactions(menu_id);
 CREATE INDEX IF NOT EXISTS idx_trx_category   ON transactions(category);
+CREATE INDEX IF NOT EXISTS idx_stock_menu_id  ON stock_logs(menu_id);
