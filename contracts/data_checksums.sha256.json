@@ -1,34 +1,35 @@
 {
-  "generated_at": "2026-11-30T22:10:12",
+  "generated_at": "2026-11-30T22:39:39",
   "algorithm": "sha256",
+  "line_ending_normalization": "lf",
   "files": {
     "data/simulasi_transaksi_warkop_segoro401.csv": {
       "sha256": "ff894fb1eb29e41ac8969574f76803d90807e78d6514d78071b90ad1479383ea",
-      "size_bytes": 4671467
+      "size_bytes_lf": 4671467
     },
     "data/simulasi_master_menu_warkop_segoro401.csv": {
       "sha256": "4cafc00d7cc6594ed4d8e322c2f806cf95fc71158b7af3dbe67dd7a338bf6b90",
-      "size_bytes": 2707
+      "size_bytes_lf": 2707
     },
     "data/simulasi_agregasi_harian_ae_warkop_segoro401.csv": {
       "sha256": "60b1f5b8e29b3edf243aa8f4a8f0241dbc861c6eae96a62c8bd2ba364fb79866",
-      "size_bytes": 715351
+      "size_bytes_lf": 715351
     },
     "contracts/data_contract_summary.json": {
-      "sha256": "662e28615f6ecba4cdd99f32327a05c8a8086b0ecc60a54beeb5f93f49879261",
-      "size_bytes": 7568
+      "sha256": "d7858c0d8d6f63b524708932b618bff9743ec1593d99ddf905caa25ccc4920c5",
+      "size_bytes_lf": 8341
     },
     "contracts/ringkasan_insight_visualisasi_warkop_segoro401.json": {
-      "sha256": "fb3b5be234eb5023a1f6fc0100dc87056a3a746c494b1a2e3859084e36bc04eb",
-      "size_bytes": 2404
+      "sha256": "0abb4018ed214051ed2ff21ac196a95c6e05088eef5de19ee1700688a1942431",
+      "size_bytes_lf": 2405
     },
     "contracts/mock_ae_response.json": {
-      "sha256": "90a2a472f68a89b03d79b773d67a54bc3abdb2d0a0ddaead3c6a0b5c9a9f71be",
-      "size_bytes": 22610
+      "sha256": "90e57a1a7dc4752d6e669f83307259533374f41e0f932c90208354d8aeba8e4a",
+      "size_bytes_lf": 21745
     },
     "contracts/ae_edge_cases.json": {
-      "sha256": "298bb9fc90f793073713994fe7fabd77f59e3f58540fcacf2c6d41cbaba8197e",
-      "size_bytes": 4007
+      "sha256": "f9388a59ed63edb27dada6e20f34967818a606a413d430e875b2b081df586e7d",
+      "size_bytes_lf": 3884
     }
   }
 }

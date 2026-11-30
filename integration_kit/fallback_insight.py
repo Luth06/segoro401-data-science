@@ -56,7 +56,7 @@ def generate_fallback_insight(
         f"3. Prioritas Restok Teratas:\n"
         + ("\n".join(baris_prioritas) if baris_prioritas else "- Seluruh stok menu saat ini dalam kondisi aman.")
         + "\n4. Catatan Keterbatasan: Seluruh angka historis berasal dari data simulasi "
-        "(jam operasional dataset publik 07.00–20.59) dan belum merepresentasikan transaksi riil "
+        "(jam operasional dataset publik 06.00–20.59) dan belum merepresentasikan transaksi riil "
         "Warung Kopi Segoro 401. Gunakan hanya sebagai referensi demonstrasi MVP."
     )
 

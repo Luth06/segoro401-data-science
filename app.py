@@ -114,7 +114,6 @@ def fetch_json_cached(url: str, method: str = "GET", payload_json: str = "") -> 
 
 
 def ambil_stok_live_fs(fs_stock_url: str) -> tuple[dict[str, int], str]:
-    """Ambil current_stock terkini dari endpoint FS bila tersedia."""
     if not fs_stock_url.strip():
         return {}, ""
     try:
@@ -189,7 +188,6 @@ def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
 
 
 def terapkan_stok_live_ke_payload(payload: dict, live_stock_map: dict[str, int]) -> dict:
-    """Hitung ulang rekomendasi restok secara dinamis jika current_stock live dari FS tersedia."""
     if not live_stock_map:
         return payload
     updated = json.loads(json.dumps(payload))
@@ -270,18 +268,18 @@ def buat_narasi_fallback(omzet: int, rata_omzet: float, porsi: int, ae_payload: 
         f"(estimasi 3 hari: {r['predicted_3d_qty']}, stok aman: {r['safety_stock']}, stok saat ini: {r['current_stock']})"
         for r in perlu[:5]
     ]
-    daftar_str = "\n".join(baris) if baris else "- Seluruh stok menu berada pada status AMAN."
+    daftar_str = "\n".join(baris) if baris else "- Seluruh stok menu terfilter berada pada status AMAN."
 
     return (
         f"**[Mode Narasi Deterministik — Label Sumber Prediksi: `{api_label}`]**\n\n"
         f"1. **Kinerja Periode Terpilih (Historis Simulasi):** Total omzet tercatat **{fmt_rp(omzet)}** "
         f"(rata-rata **{fmt_rp(rata_omzet)}/hari aktif**) dengan volume **{porsi:,} porsi/gelas**.\n"
-        f"2. **Status Persediaan 3 Hari Ke Depan:** Dari {len(recs)} menu aktif, terdapat "
+        f"2. **Status Persediaan 3 Hari Ke Depan (Menu Terfilter):** Dari {len(recs)} menu ditampilkan, terdapat "
         f"**{kritis} menu KRITIS**, **{waspada} menu WASPADA**, dan **{aman} menu AMAN** "
         f"({len(perlu)} menu disarankan restok).\n"
-        f"3. **5 Prioritas Restok Teratas:**\n{daftar_str}\n\n"
+        f"3. **Prioritas Restok Teratas:**\n{daftar_str}\n\n"
         f"> *Catatan Keterbatasan:* Data penjualan historis berasal dari data simulasi (jam operasional dataset publik "
-        f"07.00–20.59) dan belum merepresentasikan transaksi riil Warung Kopi Segoro 401."
+        f"06.00–20.59) dan belum merepresentasikan transaksi riil Warung Kopi Segoro 401."
     )
 
 
@@ -296,7 +294,7 @@ st.caption("Capstone Project Asah 2026 · Tim A26-CS253 (SBY ON TOP) · Modul Da
 st.warning(
     "**MODE DATA HISTORIS SIMULASI (`data_label = 'simulasi'`):** Data transaksi historis pada dasbor ini "
     "berasal dari adaptasi *Coffee Shop Sales Dataset* (Kaggle) ke 30 menu riil Warung Kopi Segoro 401. "
-    "Pola jam transaksi (07.00–20.59) bukan jam operasional malam aktual warkop dan **belum boleh dijadikan dasar "
+    "Pola jam transaksi (06.00–20.59) bukan jam operasional malam aktual warkop dan **belum boleh dijadikan dasar "
     "pembelian stok riil** sebelum divalidasi dengan data transaksi asli UMKM."
 )
 
@@ -515,7 +513,7 @@ with tab2:
         jam_df["label_jam"] = jam_df["jam"].apply(lambda j: f"{j:02d}:00")
         fig_jam = px.bar(
             jam_df, x="label_jam", y="transaksi",
-            title="Distribusi Jam Sibuk (Data Simulasi)",
+            title="Distribusi Jam Sibuk (Data Simulasi 06.00–20.59)",
             labels={"label_jam": "Jam Operasional (Simulasi)", "transaksi": "Jumlah Transaksi"},
             color="transaksi", color_continuous_scale="OrRd",
         )
@@ -523,7 +521,6 @@ with tab2:
         st.plotly_chart(fig_jam, use_container_width=True)
 
 with tab3:
-    # Guard CV berbasis hari pada df_daily_f agar bebas NaN/inf saat filter 1 hari
     hari_grid = int(df_daily_f["date"].nunique())
     cv_df = (
         df_daily_f.groupby(["menu_id", "menu_name", "category"], as_index=False)
@@ -674,7 +671,7 @@ with tab4:
                 language="text",
             )
 
-        st.subheader("3. Tabel Rekomendasi Restok 30 Menu (Smart Stock Advisor)")
+        st.subheader("3. Tabel Rekomendasi Restok (Smart Stock Advisor)")
         tampil_cols = [
             "menu_id", "menu_name", "category", "risk_status",
             "current_stock", "safety_stock", "predicted_3d_qty",
@@ -686,5 +683,7 @@ with tab4:
             use_container_width=True, hide_index=True,
         )
 
+        # Narasi mengikuti filter kategori/menu aktif pada sidebar
+        filtered_ae_payload = {**ae_payload, "recommendations": recs_df.to_dict("records")}
         st.subheader("4. Business Insight & Ringkasan Rekomendasi")
-        st.markdown(buat_narasi_fallback(total_omzet, rata_omzet_hari, total_porsi, ae_payload))
+        st.markdown(buat_narasi_fallback(total_omzet, rata_omzet_hari, total_porsi, filtered_ae_payload))

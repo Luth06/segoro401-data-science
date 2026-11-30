@@ -18,7 +18,7 @@
     "primary_target_1d": "daily_qty",
     "primary_target_3d": "target_next_3d_qty",
     "train_3d_filter": "is_valid_3d_train == 1",
-    "eval_3d_filter": "is_valid_3d_eval == 1",
+    "eval_3d_filter": "split == 'test' and is_valid_3d_eval == 1",
     "calendar_features": [
       "day_of_week",
       "is_weekend",
@@ -240,35 +240,66 @@
         "menu_id": "MNU-001",
         "menu_name": "White Kopi",
         "unit": "gelas",
-        "pred_3d_qty": 45,
         "safety_stock": 16,
         "initial_stock": 40,
-        "simulated_current_stock": 20,
         "recommended_restock": 41,
-        "stockout_risk": "TINGGI"
+        "predicted_3d_qty": 45,
+        "current_stock": 20,
+        "risk_status": "KRITIS"
       },
       {
         "menu_id": "MNU-002",
         "menu_name": "Kapal Api",
         "unit": "gelas",
-        "pred_3d_qty": 43,
         "safety_stock": 15,
         "initial_stock": 37,
-        "simulated_current_stock": 18,
         "recommended_restock": 40,
-        "stockout_risk": "TINGGI"
+        "predicted_3d_qty": 43,
+        "current_stock": 18,
+        "risk_status": "KRITIS"
       },
       {
         "menu_id": "MNU-003",
         "menu_name": "Tora Moka",
         "unit": "gelas",
-        "pred_3d_qty": 46,
         "safety_stock": 16,
         "initial_stock": 38,
-        "simulated_current_stock": 19,
         "recommended_restock": 43,
-        "stockout_risk": "TINGGI"
+        "predicted_3d_qty": 46,
+        "current_stock": 19,
+        "risk_status": "KRITIS"
       }
     ]
+  },
+  "fs_live_stock_endpoint": {
+    "description": "Kontrak endpoint stok terkini dari Backend FS agar Dasbor Analitik & Smart Stock Advisor sinkron dengan transaksi kasir terbaru.",
+    "method": "GET",
+    "recommended_path": "/api/v1/menus",
+    "accepted_response_shapes": [
+      "JSON Array langsung: [{\"menu_id\": \"MNU-001\", \"current_stock\": 35}, ...]",
+      "JSON Object dengan key `data`, `items`, atau `menus` berisi list item menu."
+    ],
+    "required_item_fields": {
+      "menu_id": "string (MNU-001 s.d. MNU-030)",
+      "current_stock": "integer >= 0 (alias `stock` juga diterima oleh app.py)"
+    },
+    "sample_response": {
+      "status": "success",
+      "data_label": "simulasi",
+      "data": [
+        {
+          "menu_id": "MNU-001",
+          "menu_name": "White Kopi",
+          "current_stock": 40,
+          "unit": "gelas"
+        },
+        {
+          "menu_id": "MNU-030",
+          "menu_name": "Nasi Lodeh Telur Tempe",
+          "current_stock": 25,
+          "unit": "porsi"
+        }
+      ]
+    }
   }
 }

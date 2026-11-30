@@ -83,7 +83,7 @@
   "pola_waktu": {
     "rasio_weekend_vs_weekday": 0.98,
     "jam_sibuk_simulasi": "10:00",
-    "catatan_keterbatasan_jam": "Data simulasi cabang terpilih merekam pukul 07:00-20:59 (data mentah 3 cabang 06:00-20:59), belum mencerminkan jam ramai malam hari riil Warkop Segoro 401."
+    "catatan_keterbatasan_jam": "Data simulasi cabang terpilih merekam pukul 06:00-20:59 (data mentah 3 cabang 06:00-20:59), belum mencerminkan jam ramai malam hari riil Warkop Segoro 401."
   },
   "stabilitas_permintaan": {
     "paling_fluktuatif": {

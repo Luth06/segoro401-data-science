@@ -1,10 +1,11 @@
 """
 scripts/validate_mvp.py
-Validator otomatis end-to-end untuk artefak DS, kontrak integrasi, dan endpoint live FS/AE.
+Validator otomatis end-to-end (CHK-01 s.d. CHK-06 + uji endpoint live FS/AE).
 Otomatis menjalankan seeding SQLite jika file .db belum tersedia (aman di clone baru).
 """
 
 import argparse
+import hashlib
 import json
 import math
 import sqlite3
@@ -27,15 +28,18 @@ REQUIRED_AE_ITEM_FIELDS = {
 }
 
 
+def sha256_lf(path: Path) -> str:
+    normalized = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    return hashlib.sha256(normalized).hexdigest()
+
+
 def hitung_restock_baku(predicted_3d_qty: float, safety_stock: int, current_stock: int) -> int:
-    # Konsisten dengan data_contract_summary.json: max(0, ceil(pred) + safety - current)
     return int(max(0, math.ceil(predicted_3d_qty) + int(safety_stock) - int(current_stock)))
 
 
 def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     hasil = []
 
-    # Auto-bootstrap database SQLite di clone baru (karena *.db di-ignore git)
     db_rebuilt = False
     if not DB_PATH.exists():
         seed_database()
@@ -49,6 +53,7 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
         "contracts/ringkasan_insight_visualisasi_warkop_segoro401.json",
         "contracts/mock_ae_response.json",
         "contracts/ae_edge_cases.json",
+        "contracts/data_checksums.sha256.json",
         "integration_kit/warkop_segoro401_simulasi.db",
     ]
     missing = [f for f in wajib_files if not (ROOT / f).exists()]
@@ -56,7 +61,7 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     hasil.append((
         "CHK-01 Kelengkapan Artefak & DB",
         len(missing) == 0,
-        f"Semua 8 artefak inti tersedia{catatan_db}." if not missing else f"File hilang: {missing}",
+        f"Semua 9 artefak inti tersedia{catatan_db}." if not missing else f"File hilang: {missing}",
     ))
     if missing:
         return hasil
@@ -97,12 +102,18 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
             bad_restock.append(r["menu_id"])
     statuses = {r.get("risk_status") for r in recs}
     has_all_statuses = {"KRITIS", "WASPADA", "AMAN"}.issubset(statuses)
+
+    contract = json.loads((ROOT / "contracts/data_contract_summary.json").read_text(encoding="utf-8"))
+    ok_contract_sync = (
+        "fs_live_stock_endpoint" in contract
+        and "split == 'test'" in str(contract.get("ae_feature_spec", {}).get("eval_3d_filter", ""))
+    )
     hasil.append((
-        "CHK-03 Skema, Rumus, & 3 Status Smart Stock Advisor",
-        len(recs) == 30 and not bad_restock and not missing_fields and has_all_statuses and mock_ae.get("data_label") == "simulasi",
-        f"30 menu lulus skema & rumus >= 0, status lengkap {sorted(statuses)}, label simulasi valid."
-        if (not bad_restock and not missing_fields and has_all_statuses)
-        else f"Mismatch={bad_restock}, missing={missing_fields}, statuses={statuses}",
+        "CHK-03 Skema, Rumus, Status & Sinkronisasi Kontrak",
+        len(recs) == 30 and not bad_restock and not missing_fields and has_all_statuses and mock_ae.get("data_label") == "simulasi" and ok_contract_sync,
+        f"30 menu lulus rumus >= 0, status lengkap {sorted(statuses)}, kontrak AE & stok FS sinkron."
+        if (not bad_restock and not missing_fields and has_all_statuses and ok_contract_sync)
+        else f"Mismatch={bad_restock}, missing={missing_fields}, statuses={statuses}, contract_sync={ok_contract_sync}",
     ))
 
     edge = json.loads((ROOT / "contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
@@ -130,13 +141,34 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     ok_fb = (
         fb["data_label"] == "simulasi"
         and "simulasi" in fb["insight_text"].lower()
+        and "06.00–20.59" in fb["insight_text"]
         and mv["total_omzet_idr"] == sum_rev
         and mv["total_porsi"] == sum_qty
     )
     hasil.append((
-        "CHK-05 Konsistensi Angka Fallback GenAI (Omzet & Porsi)",
+        "CHK-05 Konsistensi Angka & Jam Fallback GenAI",
         ok_fb,
-        f"Omzet=Rp{mv['total_omzet_idr']:,.0f}, porsi={mv['total_porsi']:,}, disclaimer simulasi cocok 100%.",
+        f"Omzet=Rp{mv['total_omzet_idr']:,.0f}, porsi={mv['total_porsi']:,}, jam 06.00-20.59 & disclaimer cocok 100%.",
+    ))
+
+    # CHK-06 Verifikasi Checksum SHA-256 (LF-normalized lintas OS)
+    cs_data = json.loads((ROOT / "contracts/data_checksums.sha256.json").read_text(encoding="utf-8"))
+    cs_files = cs_data.get("files", {})
+    cs_mismatches = []
+    for rel_path, meta in cs_files.items():
+        fpath = ROOT / rel_path
+        if not fpath.exists():
+            cs_mismatches.append(f"{rel_path}:MISSING")
+            continue
+        actual_hash = sha256_lf(fpath)
+        if actual_hash != meta.get("sha256"):
+            cs_mismatches.append(f"{rel_path}:HASH_MISMATCH")
+    hasil.append((
+        "CHK-06 Verifikasi Checksum SHA-256 (LF-Normalized)",
+        len(cs_files) > 0 and len(cs_mismatches) == 0,
+        f"{len(cs_files)}/{len(cs_files)} file cocok 100% lintas OS (CRLF/LF aman)."
+        if not cs_mismatches
+        else f"Tidak cocok: {cs_mismatches}",
     ))
 
     return hasil

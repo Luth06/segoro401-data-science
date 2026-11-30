@@ -1,7 +1,7 @@
 """
 integration_kit/seed_db.py
-Mengimpor simulasi_master_menu & simulasi_transaksi ke SQLite menggunakan seed_schema.sql
-sekaligus memverifikasi rekonsiliasi angka (independen terhadap CWD).
+Mengimpor simulasi_master_menu, simulasi_transaksi, dan 30 entri awal stock_logs
+ke SQLite menggunakan seed_schema.sql (independen terhadap CWD).
 """
 
 import sqlite3
@@ -26,6 +26,10 @@ def seed_database() -> dict:
 
     df_menu = df_menu.copy()
     df_menu["current_stock"] = df_menu["initial_stock"].astype(int)
+    if "train_avg_daily_qty" not in df_menu.columns:
+        df_menu["train_avg_daily_qty"] = df_menu["avg_daily_qty"]
+    if "train_std_daily_qty" not in df_menu.columns:
+        df_menu["train_std_daily_qty"] = 0.0
 
     if DB_PATH.exists():
         DB_PATH.unlink()
@@ -37,7 +41,8 @@ def seed_database() -> dict:
 
         kolom_menu = [
             "menu_id", "menu_name", "category", "unit", "unit_price",
-            "avg_daily_qty", "active_days", "total_qty",
+            "avg_daily_qty", "train_avg_daily_qty", "train_std_daily_qty",
+            "active_days", "total_qty",
             "safety_stock", "initial_stock", "current_stock", "data_label",
         ]
         kolom_trx = [
@@ -48,11 +53,6 @@ def seed_database() -> dict:
 
         df_menu[kolom_menu].to_sql("master_menu", conn, if_exists="append", index=False)
         df_trx[kolom_trx].to_sql("transactions", conn, if_exists="append", index=False)
-
-        n_menu = conn.execute("SELECT COUNT(*) FROM master_menu").fetchone()[0]
-        n_trx, sum_qty, sum_rev = conn.execute(
-            "SELECT COUNT(*), SUM(quantity), SUM(total_price) FROM transactions"
-        ).fetchone()
 
         df_logs = pd.DataFrame({
             "menu_id": df_menu["menu_id"],
@@ -76,14 +76,13 @@ def seed_database() -> dict:
         assert sum_rev == int(df_trx["total_price"].sum()), "Total omzet tidak rekonsiliasi!"
 
         return {
-            "db_path": str(DB_PATH),
+            "db_path": str(DB_PATH.relative_to(ROOT)).replace("\\", "/"),
             "n_menu": n_menu,
             "n_logs": n_logs,
             "n_trx": n_trx,
             "sum_qty": sum_qty,
             "sum_rev": sum_rev,
         }
-
     finally:
         conn.close()
 
@@ -91,7 +90,7 @@ def seed_database() -> dict:
 def main():
     res = seed_database()
     print(f"SUKSES SEEDING: {res['db_path']}")
-    print(f"  master_menu  : {res['n_menu']} menu")
+    print(f"  master_menu  : {res['n_menu']} menu | stock_logs: {res['n_logs']} entri INITIAL")
     print(f"  transactions : {res['n_trx']:,} baris | {res['sum_qty']:,} porsi | Rp {res['sum_rev']:,.0f}")
 
 

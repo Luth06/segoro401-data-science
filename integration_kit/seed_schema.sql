@@ -3,27 +3,28 @@
 -- Tim A26-CS253 (SBY ON TOP) | Kontrak Data DS -> FS
 --
 -- CATATAN ARSITEKTUR UNTUK TIM FS:
--- 1. Tabel `transactions` di bawah menampung data historis simulasi (1 baris =
---    1 item terjual) agar langsung sinkron dengan CSV DS & dasbor analitik.
+-- 1. Tabel `transactions` menampung data historis simulasi (1 baris = 1 item).
 -- 2. Untuk checkout kasir multi-item di aplikasi produksi, FS dapat membuat
 --    tabel header `orders` (order_id, datetime, total_amount, paid_amount,
---    change_amount, payment_method) yang berelasi 1-ke-banyak ke `transactions`
---    (sebagai detail item struk) dan mencatat mutasi stok di `stock_logs`.
+--    change_amount, payment_method) berelasi 1-ke-banyak ke `transactions`
+--    serta mencatat setiap mutasi stok di `stock_logs`.
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS master_menu (
-    menu_id         VARCHAR(16) PRIMARY KEY,
-    menu_name       VARCHAR(100) NOT NULL,
-    category        VARCHAR(50)  NOT NULL,
-    unit            VARCHAR(20)  NOT NULL,
-    unit_price      INTEGER      NOT NULL CHECK (unit_price > 0),
-    avg_daily_qty   REAL         NOT NULL DEFAULT 0,
-    active_days     INTEGER      NOT NULL DEFAULT 0,
-    total_qty       INTEGER      NOT NULL DEFAULT 0,
-    safety_stock    INTEGER      NOT NULL CHECK (safety_stock >= 0),
-    initial_stock   INTEGER      NOT NULL CHECK (initial_stock >= 0),
-    current_stock   INTEGER      NOT NULL CHECK (current_stock >= 0),
-    data_label      VARCHAR(20)  NOT NULL DEFAULT 'simulasi'
+    menu_id             VARCHAR(16) PRIMARY KEY,
+    menu_name           VARCHAR(100) NOT NULL,
+    category            VARCHAR(50)  NOT NULL,
+    unit                VARCHAR(20)  NOT NULL,
+    unit_price          INTEGER      NOT NULL CHECK (unit_price > 0),
+    avg_daily_qty       REAL         NOT NULL DEFAULT 0,
+    train_avg_daily_qty REAL         NOT NULL DEFAULT 0,
+    train_std_daily_qty REAL         NOT NULL DEFAULT 0,
+    active_days         INTEGER      NOT NULL DEFAULT 0,
+    total_qty           INTEGER      NOT NULL DEFAULT 0,
+    safety_stock        INTEGER      NOT NULL CHECK (safety_stock >= 0),
+    initial_stock       INTEGER      NOT NULL CHECK (initial_stock >= 0),
+    current_stock       INTEGER      NOT NULL CHECK (current_stock >= 0),
+    data_label          VARCHAR(20)  NOT NULL DEFAULT 'simulasi'
 );
 
 CREATE TABLE IF NOT EXISTS transactions (
