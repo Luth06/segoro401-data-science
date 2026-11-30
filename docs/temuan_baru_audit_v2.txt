@@ -1,0 +1,89 @@
+TEMUAN BARU AUDIT PIPELINE - VERSI 2
+Warung Kopi Segoro 401 - Tim A26-CS253 (SBY ON TOP)
+Tanggal audit: 2026-11-30
+Commit aktif: ede65c3 ("plsss fixxx")
+Sumber: docs/laporan_audit_pipeline.md bagian TEMUAN BARU / YANG MASIH TERASA
+
+1. Checksum tidak cocok di checkout ini
+   contracts/data_checksums.sha256.json dibuat 2026-11-30T21:47:03 di mesin lain,
+   D:\Engki\Kuliah\STUPEN\REPO.
+
+   Hasil verifikasi lokal:
+   - simulasi_transaksi: local 4.714.879 byte, expected 4.671.467 byte, hash beda.
+   - simulasi_master_menu: local 2.738, expected 2.707, hash beda.
+   - simulasi_agregasi_harian: local 720.782, expected 715.351, hash beda.
+   - ringkasan_insight: local 2.503, expected 2.404, hash beda.
+   - data_contract_summary, mock_ae_response, ae_edge_cases: cocok.
+
+   Penyebabnya bukan perubahan isi, melainkan line ending. Git di mesin ini memakai
+   core.autocrlf=true sehingga file checkout memakai CRLF. Selisih ukuran persis sama
+   dengan jumlah baris: 43.412, 31, 5.431, dan 99. Checksum dibuat di sistem LF.
+
+   Dampak: checksum saat ini tidak bisa dipakai sebagai bukti immutability lintas mesin.
+
+   Saran: tambahkan .gitattributes dengan aturan eol=lf untuk csv/json, atau
+   normalisasi isi sebelum hash, atau regenerasi checksum setelah checkout.
+
+2. Checksum dibuat ulang, bukan diverifikasi
+   scripts/run_pipeline.py baris 69-91 dan 128 hanya menulis checksum baru setiap kali
+   pipeline dijalankan. Tidak ada langkah yang membandingkan checksum terhadap baseline
+   yang tersimpan di Git.
+
+   Dampak: checksum tidak pernah bisa gagal, sehingga kurang berguna sebagai kontrol
+   perubahan.
+
+   Saran: tambahkan mode verify yang menggagalkan pipeline bila hash berubah tanpa
+   persetujuan.
+
+3. Dokumentasi pengujian integrasi masih placeholder
+   docs/laporan_pengujian_minggu3_4.md tidak berubah dari versi lama. URL FS, AE, dan
+   Streamlit masih [Isi URL ...] dan INT-01 sampai INT-05 masih belum dicentang.
+   README.MD baris 164-168 juga masih placeholder.
+
+   Padahal alatnya sudah siap: --ae-url, --ae-method, --fs-url, --test-ae-errors,
+   dan endpoint stok FS di sidebar.
+
+   Saran: isi URL deploy, jalankan pengujian, dan tulis hasilnya.
+
+4. Beberapa inkonsistensi dokumentasi
+   - README.MD baris 76-77 menyebut docs/panduan_interpretasi_umkm.md dan
+     docs/form_feedback_demo_umkm.md, tetapi kedua file itu tidak ada di folder docs
+     saat ini.
+   - Pohon struktur di README.MD baris 81 menulis README.md, sedangkan file aktual
+     bernama README.MD. Di Windows tidak masalah, di sistem case-sensitive bisa
+     membingungkan.
+   - README.MD bagian 8 masih mencantumkan urutan manual dan belum menyebut
+     scripts/run_pipeline.py yang sekarang sudah ada.
+   - docs/validation_log.txt berisi path absolut mesin penulis,
+     D:\Engki\Kuliah\STUPEN\REPO, sehingga bukan bukti yang bisa dijalankan ulang
+     di checkout ini.
+
+5. Notebook masih tanpa bukti eksekusi
+   21 cell code masih execution_count null dan tidak ada output tersimpan, sama seperti
+   audit sebelumnya.
+
+   Saran: simpan output notebook atau ekspor log validasi ke docs.
+
+6. Kontrak endpoint stok FS belum tertulis
+   app.py mengharapkan JSON list atau objek dengan field menu_id dan current_stock atau
+   stock, tetapi format ini belum ada di data_contract_summary.json maupun README.
+
+   Saran: tambahkan spesifikasi endpoint stok FS ke kontrak agar tim FS bisa langsung
+   mengikuti.
+
+7. Validator belum bisa dijalankan di environment ini
+   Percobaan menjalankan python scripts/validate_mvp.py menghasilkan
+   ModuleNotFoundError: requests. Percobaan sebelumnya juga mengalami kegagalan impor
+   pandas akibat kebijakan aplikasi.
+
+   Ini bukan cacat kode, melainkan keterbatasan mesin audit. Hasil audit lokal tetap
+   diverifikasi lewat csv/json/hashlib/numpy dan log yang tersimpan.
+
+REKOMENDASI PRIORITAS
+
+1. Perbaiki checksum lintas line ending dan tambahkan mode verify.
+2. Isi dokumentasi serta jalankan uji integrasi end-to-end yang sekarang sudah
+   didukung alatnya.
+3. Tambahkan dokumen yang hilang atau hapus referensinya dari README.
+4. Simpan output notebook atau log validasi terekam.
+5. Tambahkan kontrak endpoint stok FS.
