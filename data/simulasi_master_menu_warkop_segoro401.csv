@@ -1,0 +1,31 @@
+menu_id,menu_name,category,unit,unit_price,train_avg_daily_qty,train_std_daily_qty,avg_daily_qty,active_days,total_qty,safety_stock,initial_stock,data_label
+MNU-001,White Kopi,Minuman Panas,gelas,5000,7.85,4.75,8.74,178,1582,16,40,simulasi
+MNU-002,Kapal Api,Minuman Panas,gelas,5000,7.33,4.04,8.27,178,1496,15,37,simulasi
+MNU-003,Tora Moka,Minuman Panas,gelas,5000,7.56,4.58,8.51,180,1541,16,38,simulasi
+MNU-004,Tora Susu,Minuman Panas,gelas,5000,7.3,4.07,8.41,181,1523,15,37,simulasi
+MNU-005,Luak Hitam,Minuman Panas,gelas,5000,7.69,5.1,8.56,178,1550,16,39,simulasi
+MNU-006,ABC Moka,Minuman Panas,gelas,5000,7.31,4.23,8.07,179,1460,15,37,simulasi
+MNU-007,ABC Susu,Minuman Panas,gelas,5000,7.33,4.29,8.37,179,1515,15,37,simulasi
+MNU-008,Energen,Minuman Panas,gelas,5000,7.6,4.44,8.3,179,1503,16,39,simulasi
+MNU-009,Susu Jahe,Minuman Panas,gelas,5000,7.27,4.37,8.07,178,1461,15,37,simulasi
+MNU-010,Nescafe,Minuman Panas,gelas,5000,7.09,4.09,8.18,179,1480,15,36,simulasi
+MNU-011,Aneka Good Day,Minuman Dingin,gelas,7000,7.59,4.12,8.34,180,1509,16,38,simulasi
+MNU-012,Americano,Minuman Dingin,gelas,7000,7.06,3.7,7.98,179,1445,15,36,simulasi
+MNU-013,Drink Beng-Beng,Minuman Dingin,gelas,7000,7.2,4.97,8.26,173,1495,15,37,simulasi
+MNU-014,Aneka Cokolatos,Minuman Dingin,gelas,7000,13.12,6.43,14.7,180,2661,27,66,simulasi
+MNU-015,Susu Es,Minuman Dingin,gelas,7000,12.61,5.96,14.06,181,2545,26,64,simulasi
+MNU-016,Milo,Minuman Dingin,gelas,7000,13.5,6.35,15.11,181,2735,27,68,simulasi
+MNU-017,Hilo,Minuman Dingin,gelas,5000,13.46,6.28,15.14,181,2741,27,68,simulasi
+MNU-018,Minuman Dingin Botol,Minuman Dingin,botol,5000,13.12,6.43,14.53,181,2630,27,66,simulasi
+MNU-019,Josua,Minuman Dingin,gelas,7000,13.53,6.17,14.99,181,2714,28,68,simulasi
+MNU-020,Kuku Bima Susu,Minuman Dingin,gelas,7000,13.04,6.08,14.54,181,2631,27,66,simulasi
+MNU-021,Hemaviton Susu,Minuman Dingin,gelas,7000,13.65,6.51,15.34,180,2777,28,69,simulasi
+MNU-022,Aneka Pop Ice,Minuman Dingin,gelas,5000,13.32,5.79,15.03,181,2721,27,67,simulasi
+MNU-023,Aneka Uyu,Minuman Dingin,gelas,5000,13.92,6.29,15.79,181,2858,28,70,simulasi
+MNU-024,Aneka Nutrisari,Minuman Dingin,gelas,5000,13.42,6.29,15.15,181,2743,27,68,simulasi
+MNU-025,Segar Dingin,Minuman Dingin,gelas,5000,13.49,5.88,15.12,180,2736,27,68,simulasi
+MNU-026,Adem Sari,Minuman Dingin,gelas,5000,13.5,7.76,15.29,180,2767,27,68,simulasi
+MNU-027,Kuku Bima,Minuman Dingin,gelas,5000,13.29,5.77,14.91,181,2699,27,67,simulasi
+MNU-028,Mi Goreng Telur,Mie Instan,porsi,12000,12.33,5.02,13.41,181,2427,25,62,simulasi
+MNU-029,Mi Kuah Telur,Mie Instan,porsi,12000,14.39,5.99,16.07,181,2908,29,72,simulasi
+MNU-030,Nasi Lodeh Telur Tempe,Nasi Segoro,porsi,13000,13.27,6.1,14.94,181,2705,27,67,simulasi

@@ -1,0 +1,124 @@
+{
+    "metadata": {
+        "project": "Capstone Project Asah 2026 — Tim A26-CS253 (SBY ON TOP)",
+        "purpose": "Kumpulan skenario edge-case & error handling untuk pengujian Minggu 3-4 (DS, FS, AE)",
+        "data_label": "simulasi"
+    },
+    "restock_logic_cases": [
+        {
+            "case_id": "RST-01",
+            "description": "Stok tersedia jauh lebih besar daripada prediksi 3 hari + safety stock (hasil wajib 0, bukan negatif)",
+            "input": {
+                "menu_id": "MNU-001",
+                "predicted_3d_qty": 20.0,
+                "safety_stock": 25,
+                "current_stock": 100
+            },
+            "expected_recommended_restock": 0,
+            "expected_risk_status": "AMAN"
+        },
+        {
+            "case_id": "RST-02",
+            "description": "Stok kosong (0 unit) saat ada permintaan",
+            "input": {
+                "menu_id": "MNU-030",
+                "predicted_3d_qty": 36.4,
+                "safety_stock": 29,
+                "current_stock": 0
+            },
+            "expected_recommended_restock": 66,
+            "expected_risk_status": "KRITIS"
+        },
+        {
+            "case_id": "RST-03",
+            "description": "Stok masih cukup untuk prediksi 3 hari namun di bawah (prediksi + safety stock)",
+            "input": {
+                "menu_id": "MNU-028",
+                "predicted_3d_qty": 30.0,
+                "safety_stock": 28,
+                "current_stock": 45
+            },
+            "expected_recommended_restock": 13,
+            "expected_risk_status": "WASPADA"
+        },
+        {
+            "case_id": "RST-04",
+            "description": "Prediksi permintaan 0 dan stok saat ini sama dengan safety stock",
+            "input": {
+                "menu_id": "MNU-010",
+                "predicted_3d_qty": 0.0,
+                "safety_stock": 24,
+                "current_stock": 24
+            },
+            "expected_recommended_restock": 0,
+            "expected_risk_status": "KRITIS"
+        }
+    ],
+    "invalid_api_payload_cases": [
+        {
+            "case_id": "ERR-01",
+            "description": "Kuantitas historis bernilai negatif",
+            "payload": {
+                "menu_id": "MNU-001",
+                "as_of_date": "2023-06-30",
+                "recent_daily_qty": [
+                    -2,
+                    5,
+                    4
+                ]
+            },
+            "expected_http_status": [
+                400,
+                422
+            ]
+        },
+        {
+            "case_id": "ERR-02",
+            "description": "Format tanggal tidak valid (bukan YYYY-MM-DD)",
+            "payload": {
+                "menu_id": "MNU-001",
+                "as_of_date": "31-02-2023",
+                "recent_daily_qty": [
+                    5,
+                    6,
+                    4
+                ]
+            },
+            "expected_http_status": [
+                400,
+                422
+            ]
+        },
+        {
+            "case_id": "ERR-03",
+            "description": "Data historis kosong (array kosong)",
+            "payload": {
+                "menu_id": "MNU-001",
+                "as_of_date": "2023-06-30",
+                "recent_daily_qty": []
+            },
+            "expected_http_status": [
+                400,
+                422
+            ]
+        },
+        {
+            "case_id": "ERR-04",
+            "description": "Kode menu_id tidak terdaftar di master menu Warkop Segoro 401",
+            "payload": {
+                "menu_id": "MNU-999",
+                "as_of_date": "2023-06-30",
+                "recent_daily_qty": [
+                    5,
+                    6,
+                    4
+                ]
+            },
+            "expected_http_status": [
+                400,
+                404,
+                422
+            ]
+        }
+    ]
+}

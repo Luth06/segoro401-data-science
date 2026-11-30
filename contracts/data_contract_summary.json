@@ -1,0 +1,274 @@
+{
+  "project": "Capstone Asah 2026 - Tim A26-CS253 (Warkop Segoro 401)",
+  "data_label": "simulasi",
+  "source_dataset": {
+    "name": "Coffee Shop Sales Dataset",
+    "author": "Srimathy Sivanessan",
+    "url": "https://www.kaggle.com/datasets/srisyra02/coffee-shop-sales-dataset",
+    "selected_store_id": 5,
+    "license": "Public / CC0 (konfirmasi ulang di halaman Kaggle sebelum rilis akhir)"
+  },
+  "split_policy": {
+    "type": "chronological_80_20",
+    "train_end_date": "2023-05-24",
+    "test_start_date": "2023-05-25",
+    "stock_params_basis": "train_split_only (anti data leakage)"
+  },
+  "ae_feature_spec": {
+    "primary_target_1d": "daily_qty",
+    "primary_target_3d": "target_next_3d_qty",
+    "train_3d_filter": "is_valid_3d_train == 1",
+    "eval_3d_filter": "is_valid_3d_eval == 1",
+    "calendar_features": [
+      "day_of_week",
+      "is_weekend",
+      "day_of_month",
+      "month"
+    ],
+    "historical_features": [
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_7",
+      "rolling_mean_3",
+      "rolling_mean_7",
+      "rolling_std_7"
+    ],
+    "categorical_features": [
+      "menu_id",
+      "category"
+    ],
+    "smart_stock_advisor_formula": "restock_qty = max(0, ceil(predicted_3d_qty) + safety_stock - current_stock)"
+  },
+  "files": {
+    "simulasi_transaksi_warkop_segoro401.csv": {
+      "rows": 43411,
+      "columns": {
+        "transaction_id": "int64",
+        "datetime": "datetime64[ns]",
+        "order_date": "object",
+        "menu_id": "object",
+        "menu_name": "object",
+        "category": "object",
+        "unit": "object",
+        "quantity": "int64",
+        "unit_price": "int64",
+        "total_price": "int64",
+        "payment_method": "object",
+        "data_label": "object"
+      }
+    },
+    "simulasi_master_menu_warkop_segoro401.csv": {
+      "rows": 30,
+      "columns": {
+        "menu_id": "object",
+        "menu_name": "object",
+        "category": "object",
+        "unit": "object",
+        "unit_price": "int64",
+        "train_avg_daily_qty": "float64",
+        "train_std_daily_qty": "float64",
+        "avg_daily_qty": "float64",
+        "active_days": "int64",
+        "total_qty": "int64",
+        "safety_stock": "int64",
+        "initial_stock": "int64",
+        "data_label": "object"
+      }
+    },
+    "simulasi_agregasi_harian_ae_warkop_segoro401.csv": {
+      "rows": 5430,
+      "columns": {
+        "date": "object",
+        "menu_id": "object",
+        "menu_name": "object",
+        "category": "object",
+        "unit": "object",
+        "unit_price": "int64",
+        "daily_transactions": "int64",
+        "daily_qty": "int64",
+        "daily_revenue": "int64",
+        "day_of_week": "int64",
+        "is_weekend": "int64",
+        "day_of_month": "int64",
+        "month": "int64",
+        "lag_1": "float64",
+        "lag_2": "float64",
+        "lag_3": "float64",
+        "lag_7": "float64",
+        "rolling_mean_3": "float64",
+        "rolling_mean_7": "float64",
+        "rolling_std_7": "float64",
+        "target_next_3d_qty": "int64",
+        "is_valid_3d_train": "int64",
+        "is_valid_3d_eval": "int64",
+        "split": "object",
+        "data_label": "object"
+      }
+    }
+  },
+  "sample_transaction": [
+    {
+      "transaction_id": 1,
+      "datetime": "2023-01-01T07:06:11.000",
+      "order_date": "2023-01-01",
+      "menu_id": "MNU-007",
+      "menu_name": "ABC Susu",
+      "category": "Minuman Panas",
+      "unit": "gelas",
+      "quantity": 2,
+      "unit_price": 5000,
+      "total_price": 10000,
+      "payment_method": "QRIS Dinamis",
+      "data_label": "simulasi"
+    },
+    {
+      "transaction_id": 2,
+      "datetime": "2023-01-01T07:08:56.000",
+      "order_date": "2023-01-01",
+      "menu_id": "MNU-022",
+      "menu_name": "Aneka Pop Ice",
+      "category": "Minuman Dingin",
+      "unit": "gelas",
+      "quantity": 2,
+      "unit_price": 5000,
+      "total_price": 10000,
+      "payment_method": "Tunai",
+      "data_label": "simulasi"
+    }
+  ],
+  "sample_master_menu": [
+    {
+      "menu_id": "MNU-001",
+      "menu_name": "White Kopi",
+      "category": "Minuman Panas",
+      "unit": "gelas",
+      "unit_price": 5000,
+      "train_avg_daily_qty": 7.85,
+      "train_std_daily_qty": 4.75,
+      "avg_daily_qty": 8.74,
+      "active_days": 178,
+      "total_qty": 1582,
+      "safety_stock": 16,
+      "initial_stock": 40,
+      "data_label": "simulasi"
+    },
+    {
+      "menu_id": "MNU-002",
+      "menu_name": "Kapal Api",
+      "category": "Minuman Panas",
+      "unit": "gelas",
+      "unit_price": 5000,
+      "train_avg_daily_qty": 7.33,
+      "train_std_daily_qty": 4.04,
+      "avg_daily_qty": 8.27,
+      "active_days": 178,
+      "total_qty": 1496,
+      "safety_stock": 15,
+      "initial_stock": 37,
+      "data_label": "simulasi"
+    }
+  ],
+  "sample_daily_ae": [
+    {
+      "date": "2023-01-01",
+      "menu_id": "MNU-001",
+      "menu_name": "White Kopi",
+      "category": "Minuman Panas",
+      "unit": "gelas",
+      "unit_price": 5000,
+      "daily_transactions": 5,
+      "daily_qty": 9,
+      "daily_revenue": 45000,
+      "day_of_week": 6,
+      "is_weekend": 1,
+      "day_of_month": 1,
+      "month": 1,
+      "lag_1": 9.0,
+      "lag_2": 9.0,
+      "lag_3": 9.0,
+      "lag_7": 9.0,
+      "rolling_mean_3": 9.0,
+      "rolling_mean_7": 9.0,
+      "rolling_std_7": 0.0,
+      "target_next_3d_qty": 19,
+      "is_valid_3d_train": 1,
+      "is_valid_3d_eval": 1,
+      "split": "train",
+      "data_label": "simulasi"
+    },
+    {
+      "date": "2023-01-01",
+      "menu_id": "MNU-002",
+      "menu_name": "Kapal Api",
+      "category": "Minuman Panas",
+      "unit": "gelas",
+      "unit_price": 5000,
+      "daily_transactions": 3,
+      "daily_qty": 5,
+      "daily_revenue": 25000,
+      "day_of_week": 6,
+      "is_weekend": 1,
+      "day_of_month": 1,
+      "month": 1,
+      "lag_1": 5.0,
+      "lag_2": 5.0,
+      "lag_3": 5.0,
+      "lag_7": 5.0,
+      "rolling_mean_3": 5.0,
+      "rolling_mean_7": 5.0,
+      "rolling_std_7": 0.0,
+      "target_next_3d_qty": 13,
+      "is_valid_3d_train": 1,
+      "is_valid_3d_eval": 1,
+      "split": "train",
+      "data_label": "simulasi"
+    }
+  ],
+  "ae_benchmark_3d": {
+    "test_samples": 1020,
+    "baseline_rolling7": {
+      "mae": 10.91,
+      "rmse": 14.25
+    },
+    "ridge_regression": {
+      "mae": 9.53,
+      "rmse": 12.45
+    },
+    "sample_advisor_output": [
+      {
+        "menu_id": "MNU-001",
+        "menu_name": "White Kopi",
+        "unit": "gelas",
+        "pred_3d_qty": 45,
+        "safety_stock": 16,
+        "initial_stock": 40,
+        "simulated_current_stock": 20,
+        "recommended_restock": 41,
+        "stockout_risk": "TINGGI"
+      },
+      {
+        "menu_id": "MNU-002",
+        "menu_name": "Kapal Api",
+        "unit": "gelas",
+        "pred_3d_qty": 43,
+        "safety_stock": 15,
+        "initial_stock": 37,
+        "simulated_current_stock": 18,
+        "recommended_restock": 40,
+        "stockout_risk": "TINGGI"
+      },
+      {
+        "menu_id": "MNU-003",
+        "menu_name": "Tora Moka",
+        "unit": "gelas",
+        "pred_3d_qty": 46,
+        "safety_stock": 16,
+        "initial_stock": 38,
+        "simulated_current_stock": 19,
+        "recommended_restock": 43,
+        "stockout_risk": "TINGGI"
+      }
+    ]
+  }
+}
