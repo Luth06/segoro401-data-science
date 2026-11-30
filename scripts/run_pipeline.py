@@ -51,20 +51,33 @@ def rapikan_output_notebook():
             print(f"[MOVE] {fname} -> contracts/{fname}")
 
 
+def _update_license_recursive(obj) -> bool:
+    changed = False
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k.lower() == "license" and isinstance(v, str):
+                if "konfirmasi ulang" in v.lower() or not v.strip():
+                    obj[k] = "CC0: Public Domain (Kaggle Coffee Shop Sales Dataset)"
+                    changed = True
+            elif isinstance(v, (dict, list)):
+                if _update_license_recursive(v):
+                    changed = True
+    elif isinstance(obj, list):
+        for item in obj:
+            if _update_license_recursive(item):
+                changed = True
+    return changed
+
+
 def perbarui_lisensi_kontrak():
-    """Pastikan metadata lisensi Kaggle pada data_contract_summary.json sudah final (CC0)."""
+    """Pastikan seluruh field lisensi pada data_contract_summary.json sudah final (CC0)."""
     contract_path = CONTRACTS_DIR / "data_contract_summary.json"
     if not contract_path.exists():
         return
     data = json.loads(contract_path.read_text(encoding="utf-8"))
-    src_ds = data.get("source_dataset", {})
-    lic = str(src_ds.get("license", ""))
-    if "konfirmasi ulang" in lic.lower() or not lic.strip():
-        src_ds["license"] = "CC0: Public Domain (Kaggle Coffee Shop Sales Dataset)"
-        data["source_dataset"] = src_ds
+    if _update_license_recursive(data):
         contract_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        print("[UPDATE] Lisensi pada contracts/data_contract_summary.json ditetapkan ke CC0: Public Domain.")
-
+        print("[UPDATE] Field lisensi pada contracts/data_contract_summary.json ditetapkan ke CC0: Public Domain.")
 
 def buat_checksum_data():
     """Hitung SHA-256 snapshot dataset & kontrak untuk menjamin immutability."""

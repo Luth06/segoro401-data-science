@@ -64,6 +64,7 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     df_trx = pd.read_csv(ROOT / "data/simulasi_transaksi_warkop_segoro401.csv")
     conn = sqlite3.connect(DB_PATH)
     n_menu = conn.execute("SELECT COUNT(*) FROM master_menu").fetchone()[0]
+    n_logs = conn.execute("SELECT COUNT(*) FROM stock_logs").fetchone()[0]
     n_trx, sum_qty, sum_rev = conn.execute(
         "SELECT COUNT(*), SUM(quantity), SUM(total_price) FROM transactions"
     ).fetchone()
@@ -71,6 +72,7 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
 
     ok_db = (
         n_menu == 30
+        and n_logs == 30
         and n_trx == len(df_trx)
         and sum_qty == int(df_trx["quantity"].sum())
         and sum_rev == int(df_trx["total_price"].sum())
@@ -78,7 +80,7 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
     hasil.append((
         "CHK-02 Rekonsiliasi DB SQLite vs CSV",
         ok_db,
-        f"menu={n_menu}, trx={n_trx:,}, porsi={sum_qty:,}, omzet=Rp{sum_rev:,.0f}",
+        f"menu={n_menu}, stock_logs={n_logs}, trx={n_trx:,}, porsi={sum_qty:,}, omzet=Rp{sum_rev:,.0f}",
     ))
 
     mock_ae = json.loads((ROOT / "contracts/mock_ae_response.json").read_text(encoding="utf-8"))
@@ -141,7 +143,11 @@ def uji_artefak_lokal() -> list[tuple[str, bool, str]]:
 
 
 def uji_endpoint_live(
-    ae_url: str | None, ae_method: str, fs_url: str | None, test_ae_errors: bool
+    ae_url: str | None,
+    ae_method: str,
+    fs_url: str | None,
+    test_ae_errors: bool,
+    ae_predict_url: str | None = None,
 ) -> list[tuple[str, bool, str]]:
     hasil = []
     if ae_url:
@@ -182,11 +188,12 @@ def uji_endpoint_live(
             hasil.append((f"LIVE-AE Endpoint ({ae_method}) & Schema", False, f"Gagal terhubung: {exc}"))
 
         if test_ae_errors:
+            err_target_url = ae_predict_url or ae_url
             edge = json.loads((ROOT / "contracts/ae_edge_cases.json").read_text(encoding="utf-8"))
             bad_cases = []
             for err_tc in edge.get("invalid_api_payload_cases", []):
                 try:
-                    resp_err = requests.post(ae_url, json=err_tc["payload"], timeout=10)
+                    resp_err = requests.post(err_target_url, json=err_tc["payload"], timeout=10)
                     if resp_err.status_code not in err_tc["expected_http_status"]:
                         bad_cases.append(f"{err_tc['case_id']}=HTTP {resp_err.status_code}")
                 except Exception as exc:
@@ -194,7 +201,9 @@ def uji_endpoint_live(
             hasil.append((
                 "LIVE-AE Uji Input Error (ERR-01..ERR-04)",
                 len(bad_cases) == 0,
-                "4/4 payload invalid ditolak dengan status 4xx." if not bad_cases else f"Tidak sesuai: {bad_cases}",
+                f"4/4 payload invalid ditolak 4xx oleh {err_target_url}."
+                if not bad_cases
+                else f"Tidak sesuai: {bad_cases}",
             ))
 
     if fs_url:
@@ -215,12 +224,17 @@ def main():
     parser = argparse.ArgumentParser(description="Validator Otomatis MVP Warkop Segoro 401")
     parser.add_argument("--ae-url", default=None, help="URL endpoint Smart Stock Advisor tim AE")
     parser.add_argument("--ae-method", default="GET", choices=["GET", "POST"], help="Metode HTTP endpoint AE")
+    parser.add_argument(
+        "--ae-predict-url",
+        default=None,
+        help="URL endpoint POST prediksi AE untuk uji payload error ERR-01..04 (default memakai --ae-url)",
+    )
     parser.add_argument("--fs-url", default=None, help="URL aplikasi web / endpoint health tim FS")
     parser.add_argument("--test-ae-errors", action="store_true", help="Jalankan uji payload invalid ERR-01..04 ke API AE")
     args = parser.parse_args()
 
     semua_uji = uji_artefak_lokal() + uji_endpoint_live(
-        args.ae_url, args.ae_method, args.fs_url, args.test_ae_errors
+        args.ae_url, args.ae_method, args.fs_url, args.test_ae_errors, args.ae_predict_url
     )
 
     print("=== HASIL VALIDASI OTOMATIS MODUL DATA SCIENCE ===")

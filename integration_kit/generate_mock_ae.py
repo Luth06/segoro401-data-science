@@ -60,7 +60,9 @@ def main():
         if skenario == 0:
             current_stock = max(0, int(round(safety_stock * 0.6)))
         elif skenario == 1:
-            current_stock = int(math.ceil(max(predicted_3d_qty, safety_stock) + 2))
+            batas_bawah = max(math.ceil(predicted_3d_qty), safety_stock) + 1
+            batas_atas = max(batas_bawah, kebutuhan_total - 1)
+            current_stock = min(batas_atas, max(batas_bawah, int(round((batas_bawah + batas_atas) / 2))))
         else:
             buffer_aman = max(5, int(round(avg_harian * 2)))
             current_stock = int(kebutuhan_total + buffer_aman)

@@ -54,7 +54,23 @@ def seed_database() -> dict:
             "SELECT COUNT(*), SUM(quantity), SUM(total_price) FROM transactions"
         ).fetchone()
 
+        df_logs = pd.DataFrame({
+            "menu_id": df_menu["menu_id"],
+            "change_type": "INITIAL",
+            "qty_change": df_menu["initial_stock"].astype(int),
+            "stock_after": df_menu["initial_stock"].astype(int),
+            "note": "Stok awal seeding simulasi DS (v7)",
+        })
+        df_logs.to_sql("stock_logs", conn, if_exists="append", index=False)
+
+        n_menu = conn.execute("SELECT COUNT(*) FROM master_menu").fetchone()[0]
+        n_logs = conn.execute("SELECT COUNT(*) FROM stock_logs").fetchone()[0]
+        n_trx, sum_qty, sum_rev = conn.execute(
+            "SELECT COUNT(*), SUM(quantity), SUM(total_price) FROM transactions"
+        ).fetchone()
+
         assert n_menu == len(df_menu) == 30, f"Jumlah menu tidak cocok: {n_menu}"
+        assert n_logs == len(df_menu) == 30, f"Jumlah log stok awal tidak cocok: {n_logs}"
         assert n_trx == len(df_trx), f"Jumlah transaksi tidak cocok: {n_trx}"
         assert sum_qty == int(df_trx["quantity"].sum()), "Total porsi tidak rekonsiliasi!"
         assert sum_rev == int(df_trx["total_price"].sum()), "Total omzet tidak rekonsiliasi!"
@@ -62,10 +78,12 @@ def seed_database() -> dict:
         return {
             "db_path": str(DB_PATH),
             "n_menu": n_menu,
+            "n_logs": n_logs,
             "n_trx": n_trx,
             "sum_qty": sum_qty,
             "sum_rev": sum_rev,
         }
+
     finally:
         conn.close()
 

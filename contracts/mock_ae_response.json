@@ -18,7 +18,7 @@
     "menu_kritis": 10,
     "menu_waspada": 10,
     "menu_aman": 10,
-    "total_unit_restock": 846
+    "total_unit_restock": 752
   },
   "disclaimer": "Angka prediksi dan rekomendasi restok ini dihitung dari data simulasi (bukan transaksi riil Warung Kopi Segoro 401). Hanya digunakan untuk demonstrasi MVP dan tidak boleh dijadikan dasar belanja stok riil sebelum divalidasi pemilik UMKM.",
   "recommendations": [
@@ -56,7 +56,7 @@
       "category": "Minuman Panas",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 36,
+      "current_stock": 42,
       "safety_stock": 15,
       "predicted_3d_qty": 33.3,
       "daily_forecast": [
@@ -73,9 +73,9 @@
           "predicted_qty": 11.1
         }
       ],
-      "recommended_restock": 13,
+      "recommended_restock": 7,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(33.3) + 15 - 36) = 13 gelas",
+      "calculation_basis": "max(0, ceil(33.3) + 15 - 42) = 7 gelas",
       "data_label": "simulasi"
     },
     {
@@ -140,7 +140,7 @@
       "category": "Minuman Panas",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 38,
+      "current_stock": 44,
       "safety_stock": 16,
       "predicted_3d_qty": 35.7,
       "daily_forecast": [
@@ -157,9 +157,9 @@
           "predicted_qty": 11.9
         }
       ],
-      "recommended_restock": 14,
+      "recommended_restock": 8,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(35.7) + 16 - 38) = 14 gelas",
+      "calculation_basis": "max(0, ceil(35.7) + 16 - 44) = 8 gelas",
       "data_label": "simulasi"
     },
     {
@@ -224,7 +224,7 @@
       "category": "Minuman Panas",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 31,
+      "current_stock": 37,
       "safety_stock": 16,
       "predicted_3d_qty": 28.8,
       "daily_forecast": [
@@ -241,9 +241,9 @@
           "predicted_qty": 9.6
         }
       ],
-      "recommended_restock": 14,
+      "recommended_restock": 8,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(28.8) + 16 - 31) = 14 gelas",
+      "calculation_basis": "max(0, ceil(28.8) + 16 - 37) = 8 gelas",
       "data_label": "simulasi"
     },
     {
@@ -308,7 +308,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 7000,
-      "current_stock": 33,
+      "current_stock": 39,
       "safety_stock": 16,
       "predicted_3d_qty": 30.9,
       "daily_forecast": [
@@ -325,9 +325,9 @@
           "predicted_qty": 10.3
         }
       ],
-      "recommended_restock": 14,
+      "recommended_restock": 8,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(30.9) + 16 - 33) = 14 gelas",
+      "calculation_basis": "max(0, ceil(30.9) + 16 - 39) = 8 gelas",
       "data_label": "simulasi"
     },
     {
@@ -392,7 +392,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 7000,
-      "current_stock": 64,
+      "current_stock": 76,
       "safety_stock": 27,
       "predicted_3d_qty": 61.2,
       "daily_forecast": [
@@ -409,9 +409,9 @@
           "predicted_qty": 20.4
         }
       ],
-      "recommended_restock": 25,
+      "recommended_restock": 13,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(61.2) + 27 - 64) = 25 gelas",
+      "calculation_basis": "max(0, ceil(61.2) + 27 - 76) = 13 gelas",
       "data_label": "simulasi"
     },
     {
@@ -476,7 +476,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 79,
+      "current_stock": 90,
       "safety_stock": 27,
       "predicted_3d_qty": 76.8,
       "daily_forecast": [
@@ -493,9 +493,9 @@
           "predicted_qty": 25.6
         }
       ],
-      "recommended_restock": 25,
+      "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(76.8) + 27 - 79) = 25 gelas",
+      "calculation_basis": "max(0, ceil(76.8) + 27 - 90) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -560,7 +560,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 7000,
-      "current_stock": 67,
+      "current_stock": 78,
       "safety_stock": 27,
       "predicted_3d_qty": 64.8,
       "daily_forecast": [
@@ -577,9 +577,9 @@
           "predicted_qty": 21.6
         }
       ],
-      "recommended_restock": 25,
+      "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(64.8) + 27 - 67) = 25 gelas",
+      "calculation_basis": "max(0, ceil(64.8) + 27 - 78) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -644,7 +644,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 76,
+      "current_stock": 88,
       "safety_stock": 28,
       "predicted_3d_qty": 73.8,
       "daily_forecast": [
@@ -661,9 +661,9 @@
           "predicted_qty": 24.6
         }
       ],
-      "recommended_restock": 26,
+      "recommended_restock": 14,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(73.8) + 28 - 76) = 26 gelas",
+      "calculation_basis": "max(0, ceil(73.8) + 28 - 88) = 14 gelas",
       "data_label": "simulasi"
     },
     {
@@ -728,7 +728,7 @@
       "category": "Minuman Dingin",
       "unit": "gelas",
       "unit_price": 5000,
-      "current_stock": 86,
+      "current_stock": 98,
       "safety_stock": 27,
       "predicted_3d_qty": 83.7,
       "daily_forecast": [
@@ -745,9 +745,9 @@
           "predicted_qty": 27.9
         }
       ],
-      "recommended_restock": 25,
+      "recommended_restock": 13,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(83.7) + 27 - 86) = 25 gelas",
+      "calculation_basis": "max(0, ceil(83.7) + 27 - 98) = 13 gelas",
       "data_label": "simulasi"
     },
     {
@@ -812,7 +812,7 @@
       "category": "Mie Instan",
       "unit": "porsi",
       "unit_price": 12000,
-      "current_stock": 90,
+      "current_stock": 102,
       "safety_stock": 29,
       "predicted_3d_qty": 87.3,
       "daily_forecast": [
@@ -829,9 +829,9 @@
           "predicted_qty": 29.1
         }
       ],
-      "recommended_restock": 27,
+      "recommended_restock": 15,
       "risk_status": "WASPADA",
-      "calculation_basis": "max(0, ceil(87.3) + 29 - 90) = 27 porsi",
+      "calculation_basis": "max(0, ceil(87.3) + 29 - 102) = 15 porsi",
       "data_label": "simulasi"
     },
     {

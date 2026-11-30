@@ -154,7 +154,9 @@ def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
         if skenario == 0:
             curr = max(0, int(round(safe * 0.6)))
         elif skenario == 1:
-            curr = int(math.ceil(max(pred_3d, safe) + 2))
+            batas_bawah = max(math.ceil(pred_3d), safe) + 1
+            batas_atas = max(batas_bawah, kebutuhan - 1)
+            curr = min(batas_atas, max(batas_bawah, int(round((batas_bawah + batas_atas) / 2))))
         else:
             curr = int(kebutuhan + max(5, int(round(avg_h * 2))))
 
@@ -347,6 +349,9 @@ with st.sidebar:
         placeholder="https://api-ae-anda.onrender.com/api/v1/restock",
         help="Kosongkan selama API AE belum deploy; dasbor otomatis memakai kontrak mock simulasi.",
     )
+    if st.button("🔄 Refresh Data Live", use_container_width=True):
+        fetch_json_cached.clear()
+        st.rerun()
 
 mask_trx = (df_trx["order_date_dt"].dt.date >= start_d) & (df_trx["order_date_dt"].dt.date <= end_d)
 mask_daily = (df_daily["date_dt"].dt.date >= start_d) & (df_daily["date_dt"].dt.date <= end_d)
@@ -462,17 +467,20 @@ with tab2:
         st.plotly_chart(fig_tren, use_container_width=True)
 
     with tr_r:
+        tren["year_month"] = tren["date_dt"].dt.to_period("M").astype(str)
         tren_bln = (
-            tren.groupby("month", as_index=False)
+            tren.groupby("year_month", as_index=False)
             .agg(omzet=("omzet", "sum"), porsi=("porsi", "sum"))
-            .sort_values("month")
+            .sort_values("year_month")
         )
-        tren_bln["bulan_label"] = tren_bln["month"].map(BULAN_MAP).fillna(tren_bln["month"].astype(str))
+        tren_bln["bulan_label"] = tren_bln["year_month"].apply(
+            lambda ym: f"{BULAN_MAP.get(int(ym.split('-')[1]), ym)} {ym.split('-')[0]}"
+        )
         fig_bln = px.bar(
             tren_bln, x="bulan_label", y="omzet",
             text=tren_bln["omzet"].apply(lambda v: f"Rp{v/1e6:.1f} jt"),
             title="Total Omzet Bulanan (Simulasi)",
-            labels={"bulan_label": "Bulan", "omzet": "Total Omzet (IDR)"},
+            labels={"bulan_label": "Periode Bulan", "omzet": "Total Omzet (IDR)"},
             color="omzet", color_continuous_scale="Blues",
         )
         fig_bln.update_layout(coloraxis_showscale=False)
@@ -515,19 +523,20 @@ with tab2:
         st.plotly_chart(fig_jam, use_container_width=True)
 
 with tab3:
-    # Guard CV: tangani filter 1 hari (std NaN) & mean == 0 agar bebas NaN/inf
+    # Guard CV berbasis hari pada df_daily_f agar bebas NaN/inf saat filter 1 hari
+    hari_grid = int(df_daily_f["date"].nunique())
     cv_df = (
         df_daily_f.groupby(["menu_id", "menu_name", "category"], as_index=False)
         .agg(mean_qty=("daily_qty", "mean"), std_qty=("daily_qty", "std"))
     )
     cv_df["std_qty"] = cv_df["std_qty"].fillna(0.0)
     cv_df["cv"] = np.where(
-        (cv_df["mean_qty"] > 0) & (hari_aktif > 1),
+        (cv_df["mean_qty"] > 0) & (hari_grid > 1),
         (cv_df["std_qty"] / cv_df["mean_qty"]).round(3),
         0.0,
     )
-    if hari_aktif <= 1:
-        st.info("Filter saat ini hanya mencakup 1 hari aktif; nilai volatilitas (CV) ditetapkan 0 karena membutuhkan minimal 2 hari.")
+    if hari_grid <= 1:
+        st.info("Filter saat ini hanya mencakup 1 hari; nilai volatilitas (CV) ditetapkan 0 karena membutuhkan minimal 2 hari.")
 
     cv_df = cv_df.merge(
         df_menu[["menu_id", "unit", "unit_price", "safety_stock", "initial_stock"]],

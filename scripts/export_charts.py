@@ -1,7 +1,7 @@
 """
 scripts/export_charts.py
 Mengekspor 6 grafik analisis bisnis (Sub-bab 6.1 - 6.6) ke assets/charts/.
-Independen terhadap CWD, bebas hardcode rentang hari/bulan, dan aman terhadap CV NaN/inf.
+Independen terhadap CWD, agregasi bulanan YYYY-MM lintas tahun, dan guard CV anti-inf/NaN.
 """
 
 from pathlib import Path
@@ -127,7 +127,7 @@ def main():
     plt.savefig(OUT_DIR / "6_2_top10_menu.png", bbox_inches="tight")
     plt.close(fig)
 
-    # 6.3 Tren Omzet Harian (MA-7) & Bulanan (Dinamis)
+    # 6.3 Tren Omzet Harian (MA-7) & Bulanan (YYYY-MM anti-tabrak lintas tahun)
     tren_harian = (
         df_daily.groupby(["date", "date_dt", "month", "day_of_week", "is_weekend"], as_index=False)
         .agg(omzet=("daily_revenue", "sum"), porsi=("daily_qty", "sum"))
@@ -135,14 +135,17 @@ def main():
         .reset_index(drop=True)
     )
     tren_harian["ma7"] = tren_harian["omzet"].rolling(7, min_periods=1).mean()
+    tren_harian["year_month"] = tren_harian["date_dt"].dt.to_period("M").astype(str)
 
     tren_bln = (
-        tren_harian.groupby("month", as_index=False)
+        tren_harian.groupby("year_month", as_index=False)
         .agg(omzet=("omzet", "sum"), porsi=("porsi", "sum"))
-        .sort_values("month")
+        .sort_values("year_month")
         .reset_index(drop=True)
     )
-    tren_bln["label"] = tren_bln["month"].map(BULAN_MAP).fillna(tren_bln["month"].astype(str))
+    tren_bln["label"] = tren_bln["year_month"].apply(
+        lambda ym: f"{BULAN_MAP.get(int(ym.split('-')[1]), ym)} {ym.split('-')[0]}"
+    )
 
     fig, axes = plt.subplots(2, 1, figsize=(14, 9))
     axes[0].plot(tren_harian["date_dt"], tren_harian["omzet"], color="#90CAF9", lw=1.2, label="Omzet Harian")
@@ -157,7 +160,7 @@ def main():
         hue="label", palette="Blues_d", legend=False, ax=axes[1],
     )
     axes[1].set_title("Total Omzet Bulanan (Simulasi)", fontweight="bold")
-    axes[1].set_xlabel("Bulan")
+    axes[1].set_xlabel("Periode Bulan")
     axes[1].set_ylabel("Total Omzet (IDR)")
     axes[1].yaxis.set_major_formatter(mtick.FuncFormatter(lambda y, _: f"Rp{y/1e6:.0f} jt"))
     for i, r in tren_bln.iterrows():
@@ -254,7 +257,7 @@ def main():
     )
     cv_df["std_qty"] = cv_df["std_qty"].fillna(0.0)
     cv_df["cv"] = np.where(
-        cv_df["mean_qty"] > 0,
+        (cv_df["mean_qty"] > 0) & (n_hari > 1),
         (cv_df["std_qty"] / cv_df["mean_qty"]).round(3),
         0.0,
     )
