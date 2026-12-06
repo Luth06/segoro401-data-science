@@ -233,7 +233,30 @@
     },
     "ridge_regression": {
       "mae": 9.53,
-      "rmse": 12.45
+      "rmse": 12.45,
+      "alpha": 10.0,
+      "fit_intercept": true,
+      "intercept_penalized": false,
+      "scaling": "none",
+      "solver": "closed_form_np_linalg_solve (equivalent to sklearn Ridge(alpha=10.0))",
+      "train_filter": "is_valid_3d_train == 1",
+      "test_filter": "split == 'test' and is_valid_3d_eval == 1",
+      "numeric_features": [
+        "day_of_week",
+        "is_weekend",
+        "day_of_month",
+        "month",
+        "lag_1",
+        "lag_2",
+        "lag_3",
+        "lag_7",
+        "rolling_mean_3",
+        "rolling_mean_7",
+        "rolling_std_7"
+      ],
+      "categorical_encoding": "one-hot menu_id only (drop_first=False, without category)",
+      "postprocess": "clip(0, None)",
+      "reproduce_command": "python scripts/benchmark_ridge.py"
     },
     "sample_advisor_output": [
       {

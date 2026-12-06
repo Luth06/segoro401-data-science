@@ -49,8 +49,9 @@ Seluruh tahapan terdokumentasi di `notebooks/01_ds_minggu1_warkop_segoro401_fina
 | Model / Konfigurasi | Fitur Utama | MAE (Unit) | RMSE (Unit) | Penurunan Error vs Baseline |
 | :--- | :--- | :---: | :---: | :---: |
 | **Baseline (3 × Rolling-7)** | Rata-rata bergerak 7 hari terakhir | `10,91` | `14,25` | — |
-| **Ridge Regression (Dry-Run)** | Fitur kalender + *lag/rolling* (`shift(1)`) | **`9,53`** | **`12,45`** | **−12,6% MAE / −12,6% RMSE** |
+| **Ridge Regression (Dry-Run)** | 11 fitur kalender + *lag/rolling* (`shift(1)`) + one-hot `menu_id` (tanpa `category`, tanpa scaling, `alpha=10.0`) | **`9,53`** | **`12,45`** | **−12,6% MAE / −12,6% RMSE** |
 
+*Reproduksi cepat:* jalankan `python scripts/benchmark_ridge.py` (membaca `data/simulasi_agregasi_harian_ae_warkop_segoro401.csv` dengan filter latih `is_valid_3d_train == 1` dan uji `split == 'test' and is_valid_3d_eval == 1`; spesifikasi penuh tersimpan di `contracts/data_contract_summary.json`).  
 *Keterbatasan:* Benchmark ini menggunakan data simulasi dan berfungsi sebagai patokan minimal bagi evaluasi model final tim AE (John & Adyatma).
 
 ---
@@ -75,6 +76,7 @@ segoro401-data-science/
 │   └── 01_ds_minggu1_warkop_segoro401_final_v7_ae_ready.ipynb
 ├── scripts/
 │   ├── run_pipeline.py                                    # Orkestrator 1 perintah seluruh pipeline DS
+│   ├── benchmark_ridge.py                                 # Skrip reprodusibilitas benchmark Ridge AE (9.53 / 12.45)
 │   ├── export_charts.py                                   # Ekspor 6 grafik PNG resolusi tinggi
 │   └── validate_mvp.py                                    # Validator otomatis (CHK-01..06) & endpoint live FS/AE
 ├── integration_kit/
@@ -201,6 +203,7 @@ Memuat kolom deret waktu lengkap (`date`, `menu_id`, `menu_name`, `category`, `u
 pip install -r requirements.txt
 python scripts/run_pipeline.py
 python scripts/run_pipeline.py --verify-only
+python scripts/benchmark_ridge.py --verify-contract
 python -m streamlit run app.py
 ```
 Perintah `python scripts/run_pipeline.py` menjalankan seluruh alur otomatis: sinkronisasi kontrak & teks jam aktual, *seeding* SQLite (30 menu, 43.411 transaksi, 30 entri `stock_logs`), pembuatan `contracts/mock_ae_response.json`, uji *fallback* narasi, ekspor 6 grafik PNG, pembuatan *checksum* SHA-256 LF-normalized (`contracts/data_checksums.sha256.json`), validasi `CHK-01` s.d. `CHK-06`, serta penyimpanan log di `docs/validation_log.txt`.
