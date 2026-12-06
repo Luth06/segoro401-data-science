@@ -25,6 +25,7 @@ REQUIRED_REC_FIELDS = {
     "current_stock", "safety_stock", "predicted_3d_qty",
     "recommended_restock", "risk_status",
 }
+VALID_RISK_STATUSES = {"KRITIS", "WASPADA", "AMAN"}
 
 st.set_page_config(
     page_title="Dasbor Analitik — Warkop Segoro 401 (Simulasi)",
@@ -99,19 +100,31 @@ def gaya_grafik(
     tinggi: int | None = None,
 ) -> go.Figure:
     """Samakan gaya visual seluruh grafik agar mudah dibandingkan."""
+    margin_t = 90 if showlegend else 64
     fig.update_layout(
         template="plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Arial, sans-serif", size=13, color="#37474F"),
-        title_font=dict(size=16, color="#263238"),
-        title_x=0.01,
-        title_xanchor="left",
+        title=dict(
+            font=dict(size=15 if showlegend else 16, color="#263238"),
+            x=0.01,
+            xanchor="left",
+            y=0.97 if showlegend else 0.95,
+            yanchor="top",
+        ),
         separators=".,",
         showlegend=showlegend,
-        margin=dict(l=16, r=margin_r, t=64, b=16),
+        margin=dict(l=16, r=margin_r, t=margin_t, b=16),
         hoverlabel=dict(bgcolor="white", font_size=13),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0.0,
+            font=dict(size=12),
+        ),
     )
     if tinggi is not None:
         fig.update_layout(height=tinggi)
@@ -165,13 +178,16 @@ def sorot_bar_tertinggi(
         if grid_axis == "x":
             fig.add_vline(
                 x=rata, line=dict(color="#78909C", dash="dot", width=1.2),
+                layer="below",
                 annotation_text="rata-rata", annotation_position="top",
                 annotation_font=dict(size=10, color="#607D8B"),
             )
         else:
+            pos_ann = "top left" if idx >= (nilai.size / 2) else "top right"
             fig.add_hline(
                 y=rata, line=dict(color="#78909C", dash="dot", width=1.2),
-                annotation_text="rata-rata", annotation_position="top right",
+                layer="below",
+                annotation_text="rata-rata", annotation_position=pos_ann,
                 annotation_font=dict(size=10, color="#607D8B"),
             )
     return gaya_grafik(
@@ -215,7 +231,14 @@ def sorot_bar_berkelompok(
     return fig
 
 
-def tandai_puncak(fig: go.Figure, x, y, format_teks, label: str = "Puncak") -> go.Figure:
+def tandai_puncak(
+    fig: go.Figure,
+    x,
+    y,
+    format_teks,
+    label: str = "Puncak",
+    textposition: str | None = None,
+) -> go.Figure:
     """Beri penanda dan anotasi pada titik tertinggi suatu garis waktu."""
     x_list = list(x)
     y_arr = np.asarray(list(y), dtype=float)
@@ -223,12 +246,20 @@ def tandai_puncak(fig: go.Figure, x, y, format_teks, label: str = "Puncak") -> g
         return fig
     idx = int(np.nanargmax(y_arr))
     nilai = float(y_arr[idx])
+    if textposition is None:
+        if y_arr.size > 1 and idx == 0:
+            textposition = "top right"
+        elif y_arr.size > 1 and idx == y_arr.size - 1:
+            textposition = "top left"
+        else:
+            textposition = "top center"
     fig.add_trace(go.Scatter(
         x=[x_list[idx]], y=[nilai], mode="markers+text", showlegend=False,
         marker=dict(size=12, color=WARNA_AKSEN, line=dict(color="white", width=2)),
         text=[f"{label}: {format_teks(nilai)}"],
-        textposition="top center",
+        textposition=textposition,
         textfont=dict(color=WARNA_AKSEN, size=11),
+        cliponaxis=False,
         hoverinfo="skip",
     ))
     return fig
@@ -239,12 +270,22 @@ def tandai_titik_ekstrem(fig: go.Figure, df: pd.DataFrame, x_col: str, y_col: st
     if df.empty or y_col not in df.columns:
         return fig
     row = df.loc[df[y_col].idxmax()]
+    x_min, x_max = float(df[x_col].min()), float(df[x_col].max())
+    x_span = x_max - x_min
+    rel_x = (float(row[x_col]) - x_min) / x_span if x_span > 0 else 0.5
+    if rel_x < 0.28:
+        pos = "top right"
+    elif rel_x > 0.72:
+        pos = "top left"
+    else:
+        pos = "top center"
     fig.add_trace(go.Scatter(
         x=[row[x_col]], y=[row[y_col]], mode="markers+text", showlegend=False,
         marker=dict(size=16, symbol="star", color=WARNA_AKSEN, line=dict(color="white", width=1)),
         text=[f"{label}: {row[teks_col]}"],
-        textposition="top center",
+        textposition=pos,
         textfont=dict(color=WARNA_AKSEN, size=11),
+        cliponaxis=False,
         hoverinfo="skip",
     ))
     return fig
@@ -290,6 +331,10 @@ def tampilkan_kpi_utama(
     st.markdown(
         """
         <style>
+        .kpi-segoro-wrap {
+            container-type: inline-size;
+            width: 100%;
+        }
         .kpi-segoro-grid {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -299,10 +344,11 @@ def tampilkan_kpi_utama(
         .kpi-segoro-card {
             box-sizing: border-box;
             min-width: 0;
+            overflow: hidden;
             border: 1px solid #E3E8EC;
             border-radius: 14px;
             background: #FFFFFF;
-            padding: 12px 14px 11px 14px;
+            padding: 12px 12px 11px 12px;
             box-shadow: 0 1px 2px rgba(38, 50, 56, 0.05);
         }
         .kpi-segoro-card.utama {
@@ -317,16 +363,16 @@ def tampilkan_kpi_utama(
             margin-bottom: 6px;
         }
         .kpi-segoro-value {
-            font-size: clamp(1.55rem, 2.2vw, 2.4rem);
+            font-size: clamp(1.1rem, 2.4cqi, 2.25rem);
             font-weight: 800;
             color: #263238;
-            line-height: 1.05;
+            line-height: 1.1;
             letter-spacing: -0.03em;
             white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
         .kpi-segoro-card.utama .kpi-segoro-value {
-            font-size: clamp(1.65rem, 2.25vw, 2.55rem);
+            font-size: clamp(1.12rem, 2.45cqi, 2.35rem);
             color: #E65100;
         }
         .kpi-segoro-note {
@@ -334,6 +380,20 @@ def tampilkan_kpi_utama(
             color: #78909C;
             line-height: 1.25;
             margin-top: 6px;
+        }
+        @container (max-width: 740px) {
+            .kpi-segoro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .kpi-segoro-value,
+            .kpi-segoro-card.utama .kpi-segoro-value {
+                font-size: clamp(1.25rem, 4.4cqi, 2.1rem);
+            }
+        }
+        @container (max-width: 440px) {
+            .kpi-segoro-grid { grid-template-columns: 1fr; }
+            .kpi-segoro-value,
+            .kpi-segoro-card.utama .kpi-segoro-value {
+                font-size: clamp(1.45rem, 7.2cqi, 2.15rem);
+            }
         }
         @media (max-width: 980px) {
             .kpi-segoro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -347,6 +407,7 @@ def tampilkan_kpi_utama(
     )
     st.markdown(
         f"""
+        <div class="kpi-segoro-wrap">
         <div class="kpi-segoro-grid">
           <div class="kpi-segoro-card utama" title="Total omzet dari {hari_aktif} hari berjualan pada rentang filter.">
             <div class="kpi-segoro-label">Total Omzet</div>
@@ -369,6 +430,7 @@ def tampilkan_kpi_utama(
             <div class="kpi-segoro-note">transaksi tercatat</div>
           </div>
         </div>
+        </div>
         """,
         unsafe_allow_html=True,
     )
@@ -385,6 +447,7 @@ def tampilkan_kpi_stok(
     kelas_kritis = " utama" if kritis > 0 else ""
     st.markdown(
         f"""
+        <div class="kpi-segoro-wrap">
         <div class="kpi-segoro-grid">
           <div class="kpi-segoro-card{kelas_kritis}" title="Jumlah menu dengan stok di bawah batas aman.">
             <div class="kpi-segoro-label">Perlu Segera Dibeli</div>
@@ -406,6 +469,7 @@ def tampilkan_kpi_stok(
             <div class="kpi-segoro-value">{fmt_bulat(total_restok)} unit</div>
             <div class="kpi-segoro-note">akumulasi semua menu</div>
           </div>
+        </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -431,6 +495,27 @@ def klasifikasi_risiko(current_stock: int, predicted_3d: float, safety_stock: in
     return "AMAN"
 
 
+def _safe_daily_forecast(val) -> list[dict]:
+    """Ekstrak daftar `daily_forecast` valid; aman terhadap None/NaN/item rusak."""
+    if not isinstance(val, list):
+        return []
+    hasil = []
+    for item in val:
+        if not isinstance(item, dict) or "date" not in item or "predicted_qty" not in item:
+            continue
+        raw_qty = item["predicted_qty"]
+        if isinstance(raw_qty, bool):
+            continue
+        try:
+            qty = float(raw_qty)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(qty) or qty < 0:
+            continue
+        hasil.append({"date": str(item["date"]), "predicted_qty": qty})
+    return hasil
+
+
 def validasi_schema_ae(payload: dict) -> tuple[bool, str]:
     if not isinstance(payload, dict) or not isinstance(payload.get("recommendations"), list):
         return False, "Field `recommendations` tidak ditemukan atau bukan list."
@@ -443,11 +528,23 @@ def validasi_schema_ae(payload: dict) -> tuple[bool, str]:
         if kurang:
             return False, f"Item {item.get('menu_id', idx)} kekurangan field wajib: {sorted(kurang)}."
         for num_field in ("current_stock", "safety_stock", "predicted_3d_qty", "recommended_restock"):
+            raw_val = item[num_field]
+            if isinstance(raw_val, bool):
+                return False, f"Item {item['menu_id']} memiliki tipe boolean pada `{num_field}`."
             try:
-                if float(item[num_field]) < 0:
-                    return False, f"Item {item['menu_id']} memiliki nilai negatif pada `{num_field}`."
+                num_val = float(raw_val)
             except (TypeError, ValueError):
                 return False, f"Item {item['menu_id']} memiliki tipe non-numerik pada `{num_field}`."
+            if not math.isfinite(num_val):
+                return False, f"Item {item['menu_id']} memiliki nilai tidak terhingga/NaN pada `{num_field}`."
+            if num_val < 0:
+                return False, f"Item {item['menu_id']} memiliki nilai negatif pada `{num_field}`."
+        risk_val = item.get("risk_status")
+        if not isinstance(risk_val, str) or risk_val not in VALID_RISK_STATUSES:
+            return False, (
+                f"Item {item['menu_id']} memiliki `risk_status` tidak valid ({risk_val!r}); "
+                f"harus salah satu dari {sorted(VALID_RISK_STATUSES)}."
+            )
     return True, "OK"
 
 
@@ -694,8 +791,12 @@ with st.sidebar:
     )
     if isinstance(date_range, tuple) and len(date_range) == 2:
         start_d, end_d = date_range
+    elif isinstance(date_range, tuple) and len(date_range) == 1:
+        start_d = end_d = date_range[0]
+    elif isinstance(date_range, tuple) and len(date_range) == 0:
+        start_d, end_d = min_date, max_date
     else:
-        start_d = end_d = date_range[0] if isinstance(date_range, tuple) else date_range
+        start_d = end_d = date_range
 
     kategori_opsi = ["Semua kategori"] + sorted(df_trx["category"].unique().tolist())
     selected_cat = st.selectbox("Jenis menu", kategori_opsi)
@@ -727,7 +828,7 @@ with st.sidebar:
             placeholder="https://api-ae-anda.onrender.com/api/v1/restock",
             help="Kosongkan selama API AE belum deploy; dasbor memakai data simulasi.",
         )
-        if st.button("Muat ulang data live", use_container_width=True):
+        if st.button("Muat ulang data live", width="stretch"):
             fetch_json_cached.clear()
             st.rerun()
 
@@ -810,7 +911,7 @@ with tab_ringkasan:
             fig_kat, kpi_kat["omzet_jt"], teks_kat,
             grid_axis="x", margin_r=180, tinggi=380,
         )
-        st.plotly_chart(fig_kat, use_container_width=True)
+        st.plotly_chart(fig_kat, width="stretch")
         st.caption("Semakin panjang batang, semakin besar omzet kategori tersebut.")
 
     with col_kanan:
@@ -846,7 +947,7 @@ with tab_ringkasan:
         )
         fig_pay.update_layout(uniformtext_minsize=12, uniformtext_mode="hide")
         gaya_grafik(fig_pay, showlegend=False, margin_r=10, tinggi=380)
-        st.plotly_chart(fig_pay, use_container_width=True)
+        st.plotly_chart(fig_pay, width="stretch")
         st.caption("Persentase dihitung dari jumlah transaksi. Oranye = metode terbanyak.")
 
     st.subheader("Menu paling laku")
@@ -879,7 +980,7 @@ with tab_ringkasan:
         grid_axis="x", margin_r=130, rata_rata=False,
         label_semua=False, tinggi=420,
     )
-    st.plotly_chart(fig_menu, use_container_width=True)
+    st.plotly_chart(fig_menu, width="stretch")
     st.caption("Hanya menu peringkat pertama yang diberi label agar grafik lebih mudah dibaca.")
 
 # ==============================================================================
@@ -916,7 +1017,7 @@ with tab_tren:
     )
     tandai_puncak(fig_tren, tren["date_dt"], tren["omzet_jt"], fmt_jt, label="Puncak")
     gaya_grafik(fig_tren, showlegend=True, margin_r=40, tinggi=420)
-    st.plotly_chart(fig_tren, use_container_width=True)
+    st.plotly_chart(fig_tren, width="stretch")
     st.caption(
         "Garis biru muda = omzet harian. Garis biru tua = rata-rata 7 hari "
         "agar naik-turun lebih mudah dibaca."
@@ -945,7 +1046,7 @@ with tab_tren:
             fig_bln, tren_bln["omzet_jt"], teks_bln,
             grid_axis="y", label_semua=False, tinggi=320,
         )
-        st.plotly_chart(fig_bln, use_container_width=True)
+        st.plotly_chart(fig_bln, width="stretch")
         st.caption("Omzet bulanan; hanya bulan tertinggi yang diberi label.")
 
     with col_hari:
@@ -976,11 +1077,12 @@ with tab_tren:
         fig_day.add_hline(
             y=float(per_hari["omzet_jt"].mean()),
             line=dict(color="#78909C", dash="dot", width=1.2),
+            layer="below",
             annotation_text="rata-rata", annotation_position="top right",
             annotation_font=dict(size=10, color="#607D8B"),
         )
         gaya_grafik(fig_day, showlegend=True, tinggi=320)
-        st.plotly_chart(fig_day, use_container_width=True)
+        st.plotly_chart(fig_day, width="stretch")
         st.caption("Perbandingan rata-rata omzet per hari dalam seminggu.")
 
     st.subheader("Jam paling ramai")
@@ -1005,7 +1107,7 @@ with tab_tren:
         fig_jam, jam_df["transaksi"], teks_jam,
         grid_axis="y", label_semua=False, tinggi=320,
     )
-    st.plotly_chart(fig_jam, use_container_width=True)
+    st.plotly_chart(fig_jam, width="stretch")
     st.caption("Data simulasi hanya mencakup pukul 06.00–20.59.")
 
 # ==============================================================================
@@ -1057,13 +1159,18 @@ with tab_stok:
     fig_cv.add_hline(
         y=float(cv_df["cv"].mean()),
         line=dict(color="#78909C", dash="dot", width=1.2),
+        layer="below",
         annotation_text="rata-rata", annotation_position="top right",
         annotation_font=dict(size=10, color="#607D8B"),
     )
     if hari_grid > 1:
         tandai_titik_ekstrem(fig_cv, cv_df, "mean_qty", "cv", "menu_name", label="★ Paling naik-turun")
-    gaya_grafik(fig_cv, showlegend=True, margin_r=40, tinggi=430)
-    st.plotly_chart(fig_cv, use_container_width=True)
+        max_cv = float(cv_df["cv"].max())
+        if np.isfinite(max_cv) and max_cv > 0:
+            fig_cv.update_yaxes(range=[0, max_cv * 1.18])
+    gaya_grafik(fig_cv, showlegend=True, margin_r=40, tinggi=440)
+    fig_cv.update_layout(legend_title_text="")
+    st.plotly_chart(fig_cv, width="stretch")
     st.caption(
         "Semakin ke atas, permintaan makin sulit diprediksi. "
         "Menu seperti ini perlu stok pengaman lebih besar."
@@ -1095,7 +1202,7 @@ with tab_stok:
                 "Rata-rata/Hari": lambda v: fmt_desimal(v, 2),
                 "Harga (Rp)": lambda v: fmt_bulat(v),
             }),
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
 
     st.subheader("Perkiraan 3 hari ke depan & saran belanja stok")
@@ -1154,8 +1261,8 @@ with tab_stok:
         )
         fc_agg = {}
         for _, r in recs_df.iterrows():
-            for item in r.get("daily_forecast", []):
-                fc_agg[item["date"]] = fc_agg.get(item["date"], 0.0) + float(item["predicted_qty"])
+            for item in _safe_daily_forecast(r.get("daily_forecast")):
+                fc_agg[item["date"]] = fc_agg.get(item["date"], 0.0) + item["predicted_qty"]
         fc_total_df = pd.DataFrame(
             [{"date": d, "pred": round(v, 1)} for d, v in sorted(fc_agg.items())]
         )
@@ -1188,7 +1295,7 @@ with tab_stok:
                 lambda v: fmt_desimal(v, 1), label="Puncak perkiraan",
             )
         gaya_grafik(fig_store, showlegend=True, margin_r=40, tinggi=400)
-        st.plotly_chart(fig_store, use_container_width=True)
+        st.plotly_chart(fig_store, width="stretch")
         st.caption("Garis putus-putus adalah perkiraan AI, bukan angka pasti.")
 
         st.markdown("#### Prioritas belanja stok")
@@ -1217,8 +1324,8 @@ with tab_stok:
                 fig_restok, top_restok, "menu_name", "recommended_restock",
                 teks_restok, sumbu_label="y", label_semua=False,
             )
-            gaya_grafik(fig_restok, showlegend=True, margin_r=70, tinggi=340)
-            st.plotly_chart(fig_restok, use_container_width=True)
+            gaya_grafik(fig_restok, grid_axis="x", showlegend=True, margin_r=70, tinggi=360)
+            st.plotly_chart(fig_restok, width="stretch")
             st.caption(
                 "Panjang batang = jumlah yang disarankan untuk dibeli. "
                 "Warna = status stok."
@@ -1237,7 +1344,7 @@ with tab_stok:
                     .sort_values("date_dt")
                     .tail(21)
                 )
-                fc_df = pd.DataFrame(row_pred.get("daily_forecast", []))
+                fc_df = pd.DataFrame(_safe_daily_forecast(row_pred.get("daily_forecast")))
 
                 fig_split = go.Figure()
                 fig_split.add_trace(go.Scatter(
@@ -1264,10 +1371,19 @@ with tab_stok:
                 if not fc_df.empty:
                     tandai_puncak(
                         fig_split, fc_df["date"], fc_df["predicted_qty"],
-                        lambda v: f"{fmt_desimal(v, 1)} {row_pred['unit']}", label="Puncak perkiraan",
+                        lambda v: f"{fmt_desimal(v, 1)} {row_pred['unit']}",
+                        label="Puncak perkiraan",
+                        textposition="top left",
                     )
-                gaya_grafik(fig_split, showlegend=True, margin_r=40, tinggi=360)
-                st.plotly_chart(fig_split, use_container_width=True)
+                max_split_vals = []
+                if not hist_menu.empty:
+                    max_split_vals.append(float(hist_menu["daily_qty"].max()))
+                if not fc_df.empty and "predicted_qty" in fc_df.columns:
+                    max_split_vals.append(float(fc_df["predicted_qty"].max()))
+                if max_split_vals and max(max_split_vals) > 0:
+                    fig_split.update_yaxes(range=[0, max(max_split_vals) * 1.24])
+                gaya_grafik(fig_split, showlegend=True, margin_r=48, tinggi=380)
+                st.plotly_chart(fig_split, width="stretch")
 
             with sim_r:
                 st.markdown("**Coba hitung sendiri**")
@@ -1278,6 +1394,7 @@ with tab_stok:
                     max_value=max(500, int(row_pred["current_stock"]) + 100),
                     value=int(row_pred["current_stock"]),
                     step=1,
+                    key=f"sim_stok_{row_pred['menu_id']}_{int(row_pred['current_stock'])}",
                 )
                 pred_val = float(row_pred["predicted_3d_qty"])
                 safe_val = int(row_pred["safety_stock"])
@@ -1289,7 +1406,7 @@ with tab_stok:
                     f"Status: {sim_status}",
                 )
                 st.code(
-                    f"Rumus:\nmax(0, ceil(Perkiraan_3_Hari) + Stok_Aman - Sisa_Stok)\n"
+                    f"Rumus:\nmax(0, ceil(Pred_3_Hari)\n  + Stok_Aman - Sisa_Stok)\n"
                     f"= max(0, ceil({pred_val}) + {safe_val} - {sim_stok})\n"
                     f"= {sim_restock} {row_pred['unit']} [{sim_status}]",
                     language="text",
@@ -1334,7 +1451,7 @@ with tab_stok:
             styler_restok = gaya_tabel_restock(tabel_restok, "Saran Belanja", "Status")
             if fmt_restok:
                 styler_restok = styler_restok.format(fmt_restok)
-            st.dataframe(styler_restok, use_container_width=True, hide_index=True)
+            st.dataframe(styler_restok, width="stretch", hide_index=True)
 
         with st.expander("Ringkasan penjelasan & rekomendasi"):
             filtered_ae_payload = {**ae_payload, "recommendations": recs_df.to_dict("records")}
