@@ -41,6 +41,32 @@ RISK_MAP = {
     "RENDAH": "AMAN",
 }
 
+RIDGE_BENCHMARK_SPEC = {
+    "alpha": 10.0,
+    "fit_intercept": True,
+    "intercept_penalized": False,
+    "scaling": "none",
+    "solver": "closed_form_np_linalg_solve (equivalent to sklearn Ridge(alpha=10.0))",
+    "train_filter": "is_valid_3d_train == 1",
+    "test_filter": "split == 'test' and is_valid_3d_eval == 1",
+    "numeric_features": [
+        "day_of_week",
+        "is_weekend",
+        "day_of_month",
+        "month",
+        "lag_1",
+        "lag_2",
+        "lag_3",
+        "lag_7",
+        "rolling_mean_3",
+        "rolling_mean_7",
+        "rolling_std_7",
+    ],
+    "categorical_encoding": "one-hot menu_id only (drop_first=False, without category)",
+    "postprocess": "clip(0, None)",
+    "reproduce_command": "python scripts/benchmark_ridge.py",
+}
+
 FS_LIVE_STOCK_SPEC = {
     "description": "Kontrak endpoint stok terkini dari Backend FS agar Dasbor Analitik & Smart Stock Advisor sinkron dengan transaksi kasir terbaru.",
     "method": "GET",
@@ -126,18 +152,23 @@ def _update_license_recursive(obj) -> bool:
 def rapikan_output_notebook():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     CONTRACTS_DIR.mkdir(parents=True, exist_ok=True)
+    search_dirs = [ROOT, ROOT / "notebooks"]
 
     for fname in CSV_FILES:
-        src, dst = ROOT / fname, DATA_DIR / fname
-        if src.exists():
-            shutil.move(str(src), str(dst))
-            print(f"[MOVE] {fname} -> data/{fname}")
+        dst = DATA_DIR / fname
+        for sdir in search_dirs:
+            src = sdir / fname
+            if src.exists():
+                shutil.move(str(src), str(dst))
+                print(f"[MOVE] {src.relative_to(ROOT)} -> data/{fname}")
 
     for fname in JSON_FILES:
-        src, dst = ROOT / fname, CONTRACTS_DIR / fname
-        if src.exists():
-            shutil.move(str(src), str(dst))
-            print(f"[MOVE] {fname} -> contracts/{fname}")
+        dst = CONTRACTS_DIR / fname
+        for sdir in search_dirs:
+            src = sdir / fname
+            if src.exists():
+                shutil.move(str(src), str(dst))
+                print(f"[MOVE] {src.relative_to(ROOT)} -> contracts/{fname}")
 
 
 def sinkronkan_kontrak_dan_teks():
@@ -155,22 +186,30 @@ def sinkronkan_kontrak_dan_teks():
                 changed = True
 
         bench = data.get("ae_benchmark_3d")
-        if isinstance(bench, dict) and isinstance(bench.get("sample_advisor_output"), list):
-            new_samples = []
-            for row in bench["sample_advisor_output"]:
-                item = dict(row)
-                if "pred_3d_qty" in item:
-                    item["predicted_3d_qty"] = item.pop("pred_3d_qty")
+        if isinstance(bench, dict):
+            ridge_info = bench.get("ridge_regression")
+            if isinstance(ridge_info, dict):
+                merged_ridge = {"mae": ridge_info.get("mae"), "rmse": ridge_info.get("rmse"), **RIDGE_BENCHMARK_SPEC}
+                if ridge_info != merged_ridge:
+                    bench["ridge_regression"] = merged_ridge
                     changed = True
-                if "simulated_current_stock" in item:
-                    item["current_stock"] = item.pop("simulated_current_stock")
-                    changed = True
-                if "stockout_risk" in item:
-                    raw_risk = str(item.pop("stockout_risk")).upper()
-                    item["risk_status"] = RISK_MAP.get(raw_risk, raw_risk)
-                    changed = True
-                new_samples.append(item)
-            bench["sample_advisor_output"] = new_samples
+
+            if isinstance(bench.get("sample_advisor_output"), list):
+                new_samples = []
+                for row in bench["sample_advisor_output"]:
+                    item = dict(row)
+                    if "pred_3d_qty" in item:
+                        item["predicted_3d_qty"] = item.pop("pred_3d_qty")
+                        changed = True
+                    if "simulated_current_stock" in item:
+                        item["current_stock"] = item.pop("simulated_current_stock")
+                        changed = True
+                    if "stockout_risk" in item:
+                        raw_risk = str(item.pop("stockout_risk")).upper()
+                        item["risk_status"] = RISK_MAP.get(raw_risk, raw_risk)
+                        changed = True
+                    new_samples.append(item)
+                bench["sample_advisor_output"] = new_samples
 
         if data.get("fs_live_stock_endpoint") != FS_LIVE_STOCK_SPEC:
             data["fs_live_stock_endpoint"] = FS_LIVE_STOCK_SPEC
@@ -255,7 +294,8 @@ def main():
 
     if args.verify_only:
         jalankan_langkah("Verifikasi Penuh (Mode --verify-only)", [py, str(ROOT / "scripts/validate_mvp.py")])
-        print("\nSUKSES VERIFIKASI: Seluruh artefak & checksum LF-normalized cocok 100%.")
+        jalankan_langkah("Verifikasi Reproduksi Ridge AE", [py, str(ROOT / "scripts/benchmark_ridge.py"), "--verify-contract"])
+        print("\nSUKSES VERIFIKASI: Seluruh artefak, checksum LF-normalized, & benchmark Ridge cocok 100%.")
         return
 
     rapikan_output_notebook()
@@ -273,6 +313,7 @@ def main():
         ("2. Generate Mock API AE", [py, str(ROOT / "integration_kit/generate_mock_ae.py")]),
         ("3. Uji Fallback Narasi Deterministik", [py, str(ROOT / "integration_kit/fallback_insight.py")]),
         ("4. Ekspor 6 Grafik PNG", [py, str(ROOT / "scripts/export_charts.py")]),
+        ("5. Reproduksi Benchmark Ridge AE (9.53)", [py, str(ROOT / "scripts/benchmark_ridge.py"), "--verify-contract"]),
     ]
     for label, cmd in steps:
         out = jalankan_langkah(label, cmd)
@@ -280,8 +321,8 @@ def main():
 
     buat_checksum_data()
 
-    val_out = jalankan_langkah("5. Validasi Otomatis MVP (CHK-01..CHK-06)", [py, str(ROOT / "scripts/validate_mvp.py")])
-    log_lines.append(f"[5. Validasi Otomatis MVP]\n{val_out}\n")
+    val_out = jalankan_langkah("6. Validasi Otomatis MVP (CHK-01..CHK-06)", [py, str(ROOT / "scripts/validate_mvp.py")])
+    log_lines.append(f"[6. Validasi Otomatis MVP]\n{val_out}\n")
 
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     log_path = DOCS_DIR / "validation_log.txt"

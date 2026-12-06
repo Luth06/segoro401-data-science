@@ -1,5 +1,5 @@
 === LOG EKSEKUSI PIPELINE DATA SCIENCE — WARKOP SEGORO 401 ===
-Waktu eksekusi : 2026-11-30T22:39:10
+Waktu eksekusi : 2026-12-06T17:11:07
 Root proyek    : . (relatif terhadap root repositori)
 
 [1. Seeding Database SQLite]
@@ -25,7 +25,15 @@ SUKSES: D:\Engki\Kuliah\STUPEN\REPO\contracts\mock_ae_response.json terbentuk ({
 [4. Ekspor 6 Grafik PNG]
 SUKSES: 6 grafik PNG berhasil diekspor ke 'D:\Engki\Kuliah\STUPEN\REPO\assets\charts'.
 
-[5. Validasi Otomatis MVP]
+[5. Reproduksi Benchmark Ridge AE (9.53)]
+=== REPRODUKSI BENCHMARK AE (HORIZON 3 HARI PADA TEST SPLIT) ===
+Sumber data      : data/simulasi_agregasi_harian_ae_warkop_segoro401.csv
+Sampel train/test: 4,230 / 1,020 baris
+Baseline (3x R7) : MAE = 10.91 (10.905980) | RMSE = 14.25 (14.245208)
+Ridge (alpha=10) : MAE = 9.53 (9.529374) | RMSE = 12.45 (12.452009)
+VERIFIKASI KONTRAK: Cocok 100% dengan contracts/data_contract_summary.json.
+
+[6. Validasi Otomatis MVP]
 === HASIL VALIDASI OTOMATIS MODUL DATA SCIENCE ===
 [LULUS] CHK-01 Kelengkapan Artefak & DB -> Semua 9 artefak inti tersedia.
 [LULUS] CHK-02 Rekonsiliasi DB SQLite vs CSV -> menu=30, stock_logs=30, trx=43,411, porsi=65,558, omzet=Rp427,799,000
