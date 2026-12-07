@@ -18,6 +18,17 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from integration_kit.ae_client import (
+    DEFAULT_HISTORY_DAYS,
+    DEFAULT_INSIGHT_TIMEOUT,
+    DEFAULT_RECOMMEND_TIMEOUT,
+    auth_headers,
+    build_recommend_payload,
+    fs_bearer_headers,
+    login_fs_backend,
+    parse_fs_stock_items,
+    validate_recommend_response,
+)
 from integration_kit.fallback_insight import generate_fallback_insight
 from integration_kit.seed_db import DB_PATH, seed_database
 
@@ -180,44 +191,94 @@ def uji_endpoint_live(
     fs_url: str | None,
     test_ae_errors: bool,
     ae_predict_url: str | None = None,
+    ae_insight_url: str | None = None,
+    ae_api_key: str = "",
+    ae_timeout: int = DEFAULT_RECOMMEND_TIMEOUT,
+    fs_token: str = "",
+    fs_username: str = "",
+    fs_password: str = "",
 ) -> list[tuple[str, bool, str]]:
     hasil = []
+    headers = auth_headers(ae_api_key)
+    rec_data = None
+
     if ae_url:
         try:
             mock_ae = json.loads((ROOT / "contracts/mock_ae_response.json").read_text(encoding="utf-8"))
             if ae_method == "POST":
-                body = {
-                    "as_of_date": mock_ae.get("as_of_date", "2023-06-30"),
-                    "horizon_days": 3,
-                    "items": [
-                        {
-                            "menu_id": r["menu_id"],
-                            "current_stock": r["current_stock"],
-                            "safety_stock": r["safety_stock"],
-                        }
-                        for r in mock_ae.get("recommendations", [])
-                    ],
+                df_menu = pd.read_csv(ROOT / "data/simulasi_master_menu_warkop_segoro401.csv")
+                df_daily = pd.read_csv(ROOT / "data/simulasi_agregasi_harian_ae_warkop_segoro401.csv")
+                stock_map = {
+                    str(r["menu_id"]): (None if r.get("current_stock") is None else int(r["current_stock"]))
+                    for r in mock_ae.get("recommendations", [])
                 }
-                r = requests.post(ae_url, json=body, timeout=10)
+                body = build_recommend_payload(
+                    df_menu=df_menu,
+                    df_daily=df_daily,
+                    as_of_date=mock_ae.get("as_of_date", "2023-06-30"),
+                    stock_map=stock_map,
+                    history_days=DEFAULT_HISTORY_DAYS,
+                    data_label="simulasi",
+                    include_safety_stock=True,
+                )
+                r = requests.post(ae_url, json=body, headers=headers, timeout=ae_timeout)
             else:
-                r = requests.get(ae_url, timeout=10)
+                r = requests.get(ae_url, headers=headers, timeout=ae_timeout)
 
             data = r.json()
-            recs = data.get("recommendations", [])
-            valid_items = bool(recs) and all(
-                REQUIRED_AE_ITEM_FIELDS.issubset(set(x.keys()))
-                and float(x.get("recommended_restock", -1)) >= 0
-                and float(x.get("predicted_3d_qty", -1)) >= 0
-                for x in recs
-            )
+            recs = data.get("recommendations", []) if isinstance(data, dict) else []
+            valid_items, schema_reason = validate_recommend_response(data)
+            tier = (data.get("model_info") or {}).get("tier", "N/A") if isinstance(data, dict) else "N/A"
             ok = r.status_code == 200 and valid_items
+            if ok:
+                rec_data = data
+            detail_err = "" if valid_items else f" ({schema_reason})"
             hasil.append((
                 f"LIVE-AE Endpoint ({ae_method}) & Schema",
                 ok,
-                f"HTTP {r.status_code} | {len(recs)} menu | label={data.get('data_label', 'N/A')} | schema_ok={valid_items}",
+                f"HTTP {r.status_code} | {len(recs)} menu | tier={tier} | "
+                f"label={data.get('data_label', 'N/A') if isinstance(data, dict) else 'N/A'} | "
+                f"schema_ok={valid_items}{detail_err}",
             ))
         except Exception as exc:
             hasil.append((f"LIVE-AE Endpoint ({ae_method}) & Schema", False, f"Gagal terhubung: {exc}"))
+
+        if ae_insight_url:
+            if rec_data is None:
+                hasil.append((
+                    "LIVE-AE Endpoint Insight (POST)",
+                    False,
+                    "Dilewati karena panggilan /recommend sebelumnya belum berhasil.",
+                ))
+            else:
+                try:
+                    kpi_json = json.loads(
+                        (ROOT / "contracts/ringkasan_insight_visualisasi_warkop_segoro401.json").read_text(encoding="utf-8")
+                    )
+                    r_ins = requests.post(
+                        ae_insight_url,
+                        json={"recommendation": rec_data, "kpi_summary": kpi_json},
+                        headers=headers,
+                        timeout=max(ae_timeout, DEFAULT_INSIGHT_TIMEOUT),
+                    )
+                    j_ins = r_ins.json()
+                    mode = j_ins.get("mode") if isinstance(j_ins, dict) else None
+                    passed = bool((j_ins.get("validation") or {}).get("passed")) if isinstance(j_ins, dict) else False
+                    fb_reason = j_ins.get("fallback_reason") if isinstance(j_ins, dict) else None
+                    ok_ins = (
+                        r_ins.status_code == 200
+                        and mode in {"genai", "deterministic_fallback"}
+                        and passed
+                        and bool(j_ins.get("insight_text"))
+                    )
+                    hasil.append((
+                        "LIVE-AE Endpoint Insight (POST)",
+                        ok_ins,
+                        f"HTTP {r_ins.status_code} | mode={mode} | fallback_reason={fb_reason} | "
+                        f"validation_passed={passed} | latency_ms={j_ins.get('latency_ms', 'N/A')}",
+                    ))
+                except Exception as exc:
+                    hasil.append(("LIVE-AE Endpoint Insight (POST)", False, f"Gagal terhubung: {exc}"))
 
         if test_ae_errors:
             err_target_url = ae_predict_url or ae_url
@@ -225,7 +286,12 @@ def uji_endpoint_live(
             bad_cases = []
             for err_tc in edge.get("invalid_api_payload_cases", []):
                 try:
-                    resp_err = requests.post(err_target_url, json=err_tc["payload"], timeout=10)
+                    resp_err = requests.post(
+                        err_target_url,
+                        json=err_tc["payload"],
+                        headers=headers,
+                        timeout=ae_timeout,
+                    )
                     if resp_err.status_code not in err_tc["expected_http_status"]:
                         bad_cases.append(f"{err_tc['case_id']}=HTTP {resp_err.status_code}")
                 except Exception as exc:
@@ -240,33 +306,71 @@ def uji_endpoint_live(
 
     if fs_url:
         try:
-            r = requests.get(fs_url, timeout=10)
+            tok = (fs_token or "").strip()
+            if not tok and fs_username.strip() and fs_password:
+                tok = login_fs_backend(fs_url, fs_username.strip(), fs_password, timeout=15)
+            r = requests.get(fs_url, headers=fs_bearer_headers(tok), timeout=15)
             ok = r.status_code == 200
+            extra = ""
+            if ok and fs_url.rstrip("/").lower().endswith(("/menus", "/produk")):
+                df_menu = pd.read_csv(ROOT / "data/simulasi_master_menu_warkop_segoro401.csv")
+                s_map, sf_map, unmapped = parse_fs_stock_items(r.json(), df_menu)
+                ok = len(s_map) > 0
+                extra = f" | terpetakan={len(s_map)} menu, stok_aman={len(sf_map)}, tak_cocok={unmapped}"
             hasil.append((
-                "LIVE-FS Health / Web App Check",
+                "LIVE-FS Health / Stok Endpoint Check",
                 ok,
-                f"HTTP {r.status_code} dari {fs_url}",
+                f"HTTP {r.status_code} dari {fs_url}{extra}",
             ))
         except Exception as exc:
-            hasil.append(("LIVE-FS Health / Web App Check", False, f"Gagal terhubung: {exc}"))
+            hasil.append(("LIVE-FS Health / Stok Endpoint Check", False, f"Gagal terhubung: {exc}"))
     return hasil
 
 
 def main():
     parser = argparse.ArgumentParser(description="Validator Otomatis MVP Warkop Segoro 401")
-    parser.add_argument("--ae-url", default=None, help="URL endpoint Smart Stock Advisor tim AE")
-    parser.add_argument("--ae-method", default="GET", choices=["GET", "POST"], help="Metode HTTP endpoint AE")
+    parser.add_argument("--ae-url", default=None, help="URL endpoint Smart Stock Advisor tim AE (mis. .../api/v1/recommend)")
+    parser.add_argument("--ae-method", default="POST", choices=["GET", "POST"], help="Metode HTTP endpoint AE (default: POST)")
     parser.add_argument(
         "--ae-predict-url",
         default=None,
-        help="URL endpoint POST prediksi AE untuk uji payload error ERR-01..04 (default memakai --ae-url)",
+        help="URL endpoint POST prediksi AE untuk uji payload error ERR-01..04 (mis. .../api/v1/predict)",
     )
-    parser.add_argument("--fs-url", default=None, help="URL aplikasi web / endpoint health tim FS")
+    parser.add_argument(
+        "--ae-insight-url",
+        default=None,
+        help="URL endpoint POST insight GenAI tim AE (mis. .../api/v1/insight)",
+    )
+    parser.add_argument(
+        "--ae-api-key",
+        default="",
+        help="Nilai header X-API-Key jika SERVICE_API_KEY aktif di server AE",
+    )
+    parser.add_argument(
+        "--ae-timeout",
+        type=int,
+        default=DEFAULT_RECOMMEND_TIMEOUT,
+        help=f"Timeout request ke API AE dalam detik (default: {DEFAULT_RECOMMEND_TIMEOUT})",
+    )
+    parser.add_argument("--fs-url", default=None, help="URL endpoint FS (`backend-segoro401`), mis. http://localhost:3000/api/health atau /api/menus")
+    parser.add_argument("--fs-token", default="", help="JWT Bearer token opsional untuk endpoint FS terproteksi (/api/menus)")
+    parser.add_argument("--fs-username", default="", help="Username opsional untuk auto-login POST /api/auth/login")
+    parser.add_argument("--fs-password", default="", help="Password opsional untuk auto-login POST /api/auth/login")
     parser.add_argument("--test-ae-errors", action="store_true", help="Jalankan uji payload invalid ERR-01..04 ke API AE")
     args = parser.parse_args()
 
     semua_uji = uji_artefak_lokal() + uji_endpoint_live(
-        args.ae_url, args.ae_method, args.fs_url, args.test_ae_errors, args.ae_predict_url
+        args.ae_url,
+        args.ae_method,
+        args.fs_url,
+        args.test_ae_errors,
+        args.ae_predict_url,
+        args.ae_insight_url,
+        args.ae_api_key,
+        args.ae_timeout,
+        args.fs_token,
+        args.fs_username,
+        args.fs_password,
     )
 
     print("=== HASIL VALIDASI OTOMATIS MODUL DATA SCIENCE ===")

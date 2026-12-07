@@ -4,9 +4,13 @@ Dasbor Analitik & Smart Stock Advisor — Aplikasi Kasir Pintar Warung Kopi Sego
 Tim A26-CS253 (SBY ON TOP) | Data Science (Dian Faradis & Muhammad Zulham Nur Zacky)
 """
 
+from datetime import datetime
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import sys
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -15,17 +19,37 @@ import requests
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from integration_kit.ae_client import (
+    AEClientError,
+    DEFAULT_HEALTH_TIMEOUT,
+    DEFAULT_HISTORY_DAYS,
+    DEFAULT_INSIGHT_TIMEOUT,
+    DEFAULT_RECOMMEND_TIMEOUT,
+    REQUIRED_REC_FIELDS,
+    VALID_RISK_STATUSES,
+    build_kpi_summary,
+    build_recommend_payload,
+    fetch_health,
+    fs_bearer_headers,
+    key_fingerprint,
+    login_fs_backend,
+    normalize_ae_base_url,
+    parse_fs_stock_items,
+    post_insight,
+    post_recommend,
+    prepare_recommendation_for_insight,
+    recompute_summary,
+    resolve_fs_menus_url,
+    validate_recommend_response,
+)
 
 BULAN_MAP = {
     1: "Januari", 2: "Februari", 3: "Maret", 4: "April", 5: "Mei", 6: "Juni",
     7: "Juli", 8: "Agustus", 9: "September", 10: "Oktober", 11: "November", 12: "Desember",
 }
-REQUIRED_REC_FIELDS = {
-    "menu_id", "menu_name", "category", "unit",
-    "current_stock", "safety_stock", "predicted_3d_qty",
-    "recommended_restock", "risk_status",
-}
-VALID_RISK_STATUSES = {"KRITIS", "WASPADA", "AMAN"}
 
 st.set_page_config(
     page_title="Dasbor Analitik — Warkop Segoro 401 (Simulasi)",
@@ -74,11 +98,13 @@ WARNA_RISIKO = {
     "KRITIS": "#C62828",
     "WASPADA": "#EF6C00",
     "AMAN": "#2E7D32",
+    "DATA_TIDAK_LENGKAP": "#607D8B",
 }
 WARNA_RISIKO_BG = {
     "KRITIS": ("#FFEBEE", "#B71C1C"),
     "WASPADA": ("#FFF3E0", "#E65100"),
     "AMAN": ("#E8F5E9", "#1B5E20"),
+    "DATA_TIDAK_LENGKAP": ("#ECEFF1", "#37474F"),
 }
 WARNA_KATEGORI = {
     "Minuman Dingin": "#1E88E5",
@@ -299,14 +325,18 @@ def gaya_tabel_restock(
     """Berikan warna status risiko dan sorot baris saran restok terbesar."""
     styled = df.style
     if kolom_restok in df.columns and not df.empty:
-        maks = df[kolom_restok].max()
-        if maks > 0:
-            styled = styled.apply(
-                lambda row: [
-                    "background-color: #FFF8E1; font-weight: 700;"
-                ] * len(row) if row[kolom_restok] == maks else [""] * len(row),
-                axis=1,
-            )
+        num_restok = pd.to_numeric(df[kolom_restok], errors="coerce")
+        if num_restok.notna().any():
+            maks = float(num_restok.max())
+            if maks > 0:
+                styled = styled.apply(
+                    lambda row: [
+                        "background-color: #FFF8E1; font-weight: 700;"
+                    ] * len(row)
+                    if pd.notna(row[kolom_restok]) and float(row[kolom_restok]) == maks
+                    else [""] * len(row),
+                    axis=1,
+                )
     if kolom_status in df.columns:
         # Warna lembut agar tabel tetap nyaman dibaca pemilik UMKM.
         styled = styled.map(
@@ -517,35 +547,7 @@ def _safe_daily_forecast(val) -> list[dict]:
 
 
 def validasi_schema_ae(payload: dict) -> tuple[bool, str]:
-    if not isinstance(payload, dict) or not isinstance(payload.get("recommendations"), list):
-        return False, "Field `recommendations` tidak ditemukan atau bukan list."
-    if len(payload["recommendations"]) == 0:
-        return False, "Daftar `recommendations` kosong."
-    for idx, item in enumerate(payload["recommendations"]):
-        if not isinstance(item, dict):
-            return False, f"Item ke-{idx} bukan objek JSON."
-        kurang = REQUIRED_REC_FIELDS - set(item.keys())
-        if kurang:
-            return False, f"Item {item.get('menu_id', idx)} kekurangan field wajib: {sorted(kurang)}."
-        for num_field in ("current_stock", "safety_stock", "predicted_3d_qty", "recommended_restock"):
-            raw_val = item[num_field]
-            if isinstance(raw_val, bool):
-                return False, f"Item {item['menu_id']} memiliki tipe boolean pada `{num_field}`."
-            try:
-                num_val = float(raw_val)
-            except (TypeError, ValueError):
-                return False, f"Item {item['menu_id']} memiliki tipe non-numerik pada `{num_field}`."
-            if not math.isfinite(num_val):
-                return False, f"Item {item['menu_id']} memiliki nilai tidak terhingga/NaN pada `{num_field}`."
-            if num_val < 0:
-                return False, f"Item {item['menu_id']} memiliki nilai negatif pada `{num_field}`."
-        risk_val = item.get("risk_status")
-        if not isinstance(risk_val, str) or risk_val not in VALID_RISK_STATUSES:
-            return False, (
-                f"Item {item['menu_id']} memiliki `risk_status` tidak valid ({risk_val!r}); "
-                f"harus salah satu dari {sorted(VALID_RISK_STATUSES)}."
-            )
-    return True, "OK"
+    return validate_recommend_response(payload)
 
 
 @st.cache_data
@@ -573,33 +575,134 @@ def load_datasets():
     return df_trx, df_menu, df_daily
 
 
+def get_config_value(key: str, default: str = "") -> str:
+    """Baca konfigurasi dari `st.secrets` (bila ada) lalu fallback ke environment variable."""
+    try:
+        if key in st.secrets:
+            val = st.secrets[key]
+            return "" if val is None else str(val).strip()
+    except Exception:
+        pass
+    return os.environ.get(key, default).strip()
+
+
+@st.cache_data
+def load_full_kpi_json() -> dict | None:
+    p_kpi = resolve_file("contracts", "ringkasan_insight_visualisasi_warkop_segoro401.json")
+    if p_kpi is None:
+        return None
+    try:
+        return json.loads(p_kpi.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=60, show_spinner=False)
-def fetch_json_cached(url: str, method: str = "GET", payload_json: str = "") -> dict:
+def fetch_json_cached(
+    url: str,
+    method: str = "GET",
+    payload_json: str = "",
+    auth_hash: str = "no_key",
+    _bearer_token: str = "",
+) -> dict:
+    _ = auth_hash
+    headers = fs_bearer_headers(_bearer_token)
     if method == "POST":
         body = json.loads(payload_json) if payload_json else {}
-        resp = requests.post(url, json=body, timeout=6)
+        resp = requests.post(url, json=body, headers=headers, timeout=15)
     else:
-        resp = requests.get(url, timeout=6)
+        resp = requests.get(url, headers=headers, timeout=15)
     resp.raise_for_status()
     return resp.json()
 
 
-def ambil_stok_live_fs(fs_stock_url: str) -> tuple[dict[str, int], str]:
-    if not fs_stock_url.strip():
-        return {}, ""
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_fs_login_token_cached(
+    fs_url: str,
+    username: str,
+    pass_hash: str,
+    _password: str = "",
+) -> str:
+    """Cache sementara token JWT hasil login `POST /api/auth/login` (password tidak masuk cache key)."""
+    _ = pass_hash
+    return login_fs_backend(fs_url, username=username, password=_password, timeout=15)
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def fetch_ae_recommend_cached(
+    base_url: str,
+    payload_json: str,
+    api_key_hash: str,
+    _api_key: str = "",
+) -> dict:
+    """Panggil `POST /api/v1/recommend` dengan cache; `_api_key` tidak masuk kunci cache."""
+    _ = api_key_hash
+    body = json.loads(payload_json)
+    return post_recommend(
+        base_url,
+        body,
+        api_key=_api_key,
+        timeout=DEFAULT_RECOMMEND_TIMEOUT,
+    )
+
+
+def ambil_stok_live_fs(
+    fs_stock_url: str,
+    df_menu: pd.DataFrame,
+    fs_token: str = "",
+    fs_username: str = "",
+    fs_password: str = "",
+) -> tuple[dict[str, int], dict[str, int], str]:
+    """Ambil stok & stok aman live dari `backend-segoro401` (`GET /api/menus`) atau kontrak DS."""
+    menus_url = resolve_fs_menus_url(fs_stock_url)
+    if not menus_url:
+        return {}, {}, ""
+
+    token = (fs_token or "").strip()
+    if not token and fs_username.strip() and fs_password:
+        try:
+            token = fetch_fs_login_token_cached(
+                menus_url,
+                fs_username.strip(),
+                key_fingerprint(fs_password),
+                _password=fs_password,
+            )
+        except AEClientError as err:
+            return {}, {}, f"{err} Memakai stok default."
+
     try:
-        raw = fetch_json_cached(fs_stock_url.strip(), "GET")
-        items = raw if isinstance(raw, list) else raw.get("data", raw.get("items", raw.get("menus", [])))
-        stock_map = {}
-        for it in items:
-            if isinstance(it, dict) and "menu_id" in it and ("current_stock" in it or "stock" in it):
-                val = it.get("current_stock", it.get("stock"))
-                stock_map[str(it["menu_id"])] = max(0, int(val))
+        raw = fetch_json_cached(
+            menus_url,
+            "GET",
+            auth_hash=key_fingerprint(token),
+            _bearer_token=token,
+        )
+        stock_map, safety_map, unmapped = parse_fs_stock_items(raw, df_menu)
         if stock_map:
-            return stock_map, f"Stok tersinkron live dari FS ({len(stock_map)} menu)."
-        return {}, "Respons endpoint stok FS tidak memuat `menu_id` & `current_stock`; memakai stok default."
+            extra = f" ({unmapped} item tidak cocok katalog DS)" if unmapped > 0 else ""
+            safe_info = f", {len(safety_map)} stok aman" if safety_map else ""
+            return (
+                stock_map,
+                safety_map,
+                f"Stok tersinkron live dari FS ({len(stock_map)} menu{safe_info}) via `{menus_url}`{extra}.",
+            )
+        return (
+            {},
+            {},
+            "Respons endpoint stok FS tidak memuat item yang cocok dengan katalog 30 menu (`id`/`nama`/`stok` atau `menu_id`/`current_stock`); memakai stok default.",
+        )
+    except requests.HTTPError as err:
+        code = err.response.status_code if err.response is not None else "?"
+        if code == 401:
+            return (
+                {},
+                {},
+                f"Endpoint stok FS (`{menus_url}`) memerlukan login JWT (HTTP 401). "
+                "Isi JWT Token atau Username/Password FS di sidebar; sementara memakai stok default.",
+            )
+        return {}, {}, f"Endpoint stok FS mengembalikan HTTP {code}; memakai stok default."
     except Exception as err:
-        return {}, f"Endpoint stok FS tidak dapat diakses ({err}); memakai stok default."
+        return {}, {}, f"Endpoint stok FS tidak dapat diakses ({type(err).__name__}); memakai stok default."
 
 
 def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
@@ -658,21 +761,45 @@ def build_inline_mock_ae(df_menu: pd.DataFrame, df_daily: pd.DataFrame) -> dict:
     }
 
 
-def terapkan_stok_live_ke_payload(payload: dict, live_stock_map: dict[str, int]) -> dict:
-    if not live_stock_map:
+def terapkan_stok_live_ke_payload(
+    payload: dict,
+    live_stock_map: dict[str, int | None],
+    live_safety_map: dict[str, int] | None = None,
+) -> dict:
+    if not live_stock_map and not live_safety_map:
         return payload
     updated = json.loads(json.dumps(payload))
-    for r in updated.get("recommendations", []):
+    recs = updated.get("recommendations", [])
+    safe_overrides = live_safety_map or {}
+    for r in recs:
         mid = str(r["menu_id"])
-        if mid in live_stock_map:
-            curr = live_stock_map[mid]
+        has_stock_upd = mid in live_stock_map
+        has_safe_upd = mid in safe_overrides
+        if has_stock_upd or has_safe_upd:
+            curr = live_stock_map[mid] if has_stock_upd else r.get("current_stock")
             pred_3d = float(r["predicted_3d_qty"])
-            safe = int(r["safety_stock"])
-            restock = hitung_restock_baku(pred_3d, safe, curr)
-            r["current_stock"] = curr
-            r["recommended_restock"] = restock
-            r["risk_status"] = klasifikasi_risiko(curr, pred_3d, safe)
-            r["calculation_basis"] = f"max(0, ceil({pred_3d}) + {safe} - {curr}) = {restock} {r['unit']}"
+            safe = max(0, int(safe_overrides[mid])) if has_safe_upd else int(r["safety_stock"])
+            r["safety_stock"] = safe
+            if curr is None:
+                r["current_stock"] = None
+                r["recommended_restock"] = None
+                r["risk_status"] = "DATA_TIDAK_LENGKAP"
+                if "below_forecast_demand" in r:
+                    r["below_forecast_demand"] = None
+                r["calculation_basis"] = (
+                    f"Stok saat ini tidak dikirim, jumlah restok tidak dihitung. "
+                    f"Estimasi kebutuhan 3 hari: {pred_3d} {r['unit']}; stok aman: {safe} {r['unit']}."
+                )
+            else:
+                curr_int = max(0, int(curr))
+                restock = hitung_restock_baku(pred_3d, safe, curr_int)
+                r["current_stock"] = curr_int
+                r["recommended_restock"] = restock
+                r["risk_status"] = klasifikasi_risiko(curr_int, pred_3d, safe)
+                if "below_forecast_demand" in r:
+                    r["below_forecast_demand"] = curr_int < pred_3d
+                r["calculation_basis"] = f"max(0, ceil({pred_3d}) + {safe} - {curr_int}) = {restock} {r['unit']}"
+    updated["summary"] = recompute_summary(recs)
     return updated
 
 
@@ -680,73 +807,126 @@ def load_ae_payload(
     df_menu: pd.DataFrame,
     df_daily: pd.DataFrame,
     api_url: str,
-    http_method: str,
+    api_key: str,
     live_stock_map: dict[str, int],
-) -> tuple[dict, str]:
+    live_safety_map: dict[str, int] | None = None,
+    stock_source_mode: str = "demo",
+) -> tuple[dict, str, bool]:
+    """Ambil rekomendasi dari FastAPI AE (`POST /api/v1/recommend`) atau fallback aman.
+
+    Selalu mengirim riwayat 14 hari terakhir untuk SEMUA 30 menu agar model Tier-1 aktif.
+    """
     p_mock = resolve_file("contracts", "mock_ae_response.json")
-    fallback_data = (
+    base_mock = (
         json.loads(p_mock.read_text(encoding="utf-8"))
         if p_mock is not None
         else build_inline_mock_ae(df_menu, df_daily)
     )
-    fallback_data = terapkan_stok_live_ke_payload(fallback_data, live_stock_map)
 
-    if api_url.strip():
+    if stock_source_mode == "master":
+        default_stock_map: dict[str, int | None] = {
+            str(r["menu_id"]): int(r["initial_stock"])
+            for _, r in df_menu.iterrows()
+        }
+    else:
+        default_stock_map = {
+            str(r["menu_id"]): (None if r.get("current_stock") is None else int(r["current_stock"]))
+            for r in base_mock.get("recommendations", [])
+        }
+        for _, r in df_menu.iterrows():
+            default_stock_map.setdefault(str(r["menu_id"]), int(r["initial_stock"]))
+
+    effective_stock_map: dict[str, int | None] = {**default_stock_map, **live_stock_map}
+    fallback_data = terapkan_stok_live_ke_payload(base_mock, effective_stock_map, live_safety_map)
+
+    base_url = normalize_ae_base_url(api_url)
+    if base_url:
+        as_of_str = str(
+            base_mock.get("as_of_date") or df_daily["date_dt"].max().strftime("%Y-%m-%d")
+        )
         try:
-            url = api_url.strip()
-            payload_str = ""
-            if http_method == "POST":
-                req_body = {
-                    "as_of_date": fallback_data.get("as_of_date", "2023-06-30"),
-                    "horizon_days": 3,
-                    "items": [
-                        {
-                            "menu_id": r["menu_id"],
-                            "current_stock": live_stock_map.get(r["menu_id"], r["current_stock"]),
-                            "safety_stock": r["safety_stock"],
-                        }
-                        for r in fallback_data.get("recommendations", [])
-                    ],
-                }
-                payload_str = json.dumps(req_body, sort_keys=True)
-            data = fetch_json_cached(url, http_method, payload_str)
+            req_body = build_recommend_payload(
+                df_menu=df_menu,
+                df_daily=df_daily,
+                as_of_date=as_of_str,
+                stock_map=effective_stock_map,
+                safety_map=live_safety_map,
+                history_days=DEFAULT_HISTORY_DAYS,
+                data_label="simulasi",
+                include_safety_stock=True,
+            )
+            payload_str = json.dumps(req_body, sort_keys=True)
+            with st.spinner("Mengambil prediksi 3 hari dari layanan AI..."):
+                data = fetch_ae_recommend_cached(
+                    base_url,
+                    payload_str,
+                    key_fingerprint(api_key),
+                    _api_key=api_key,
+                )
             ok_schema, reason = validasi_schema_ae(data)
             if ok_schema:
-                data = terapkan_stok_live_ke_payload(data, live_stock_map)
-                return data, f"Terhubung ke Live FastAPI AE ({http_method} {url})"
-            return fallback_data, f"Skema respons API AE tidak valid ({reason}). Beralih ke fallback simulasi."
+                st.session_state["last_valid_ae"] = {
+                    "base_url": base_url,
+                    "timestamp": datetime.now().strftime("%H:%M:%S"),
+                    "payload": data,
+                }
+                return data, f"Terhubung ke Live FastAPI AE (POST {base_url}/api/v1/recommend)", True
+            err_msg = f"Skema respons API AE tidak valid ({reason})."
+        except AEClientError as err:
+            err_msg = f"Layanan API AE belum tersedia ({err})."
         except Exception as err:
-            return fallback_data, f"Layanan API AE belum tersedia/timeout ({err}). Menampilkan mode fallback simulasi."
+            err_msg = f"Gagal memproses respons API AE ({type(err).__name__}: {err})."
+
+        cached_last = st.session_state.get("last_valid_ae")
+        if isinstance(cached_last, dict) and cached_last.get("base_url") == base_url:
+            ts = cached_last.get("timestamp", "-")
+            stale_payload = terapkan_stok_live_ke_payload(
+                cached_last["payload"], effective_stock_map, live_safety_map
+            )
+            return (
+                stale_payload,
+                f"{err_msg} Menampilkan hasil valid terakhir (pukul {ts}).",
+                False,
+            )
+        return fallback_data, f"{err_msg} Beralih ke mode fallback simulasi.", False
 
     if p_mock is not None:
-        return fallback_data, "Mode Pra-Integrasi (contracts/mock_ae_response.json)"
-    return fallback_data, "Mode Fallback Baseline DS (Lokal)"
+        return fallback_data, "Mode Pra-Integrasi (contracts/mock_ae_response.json)", False
+    return fallback_data, "Mode Fallback Baseline DS (Lokal)", False
 
 
 def buat_narasi_fallback(omzet: int, rata_omzet: float, porsi: int, ae_payload: dict) -> str:
     recs = ae_payload.get("recommendations", [])
     perlu = sorted(
-        [r for r in recs if r.get("recommended_restock", 0) > 0],
-        key=lambda x: (-x["recommended_restock"], x["menu_id"]),
+        [
+            r for r in recs
+            if r.get("recommended_restock") is not None
+            and pd.notna(r.get("recommended_restock"))
+            and int(r["recommended_restock"]) > 0
+        ],
+        key=lambda x: (-int(x["recommended_restock"]), str(x["menu_id"])),
     )
     kritis = sum(1 for r in recs if r.get("risk_status") == "KRITIS")
     waspada = sum(1 for r in recs if r.get("risk_status") == "WASPADA")
     aman = sum(1 for r in recs if r.get("risk_status") == "AMAN")
+    tidak_lengkap = sum(1 for r in recs if r.get("risk_status") == "DATA_TIDAK_LENGKAP")
     api_label = ae_payload.get("data_label", "tidak_dicantumkan")
 
     baris = [
-        f"- **{r['menu_name']} ({r['menu_id']})**: saran restok **{r['recommended_restock']} {r['unit']}** "
-        f"(estimasi 3 hari: {r['predicted_3d_qty']}, stok aman: {r['safety_stock']}, stok saat ini: {r['current_stock']})"
+        f"- **{r['menu_name']} ({r['menu_id']})**: saran restok **{int(r['recommended_restock'])} {r['unit']}** "
+        f"(estimasi 3 hari: {fmt_desimal(float(r['predicted_3d_qty']), 1)}, stok aman: {int(r['safety_stock'])}, "
+        f"stok saat ini: {int(r['current_stock'])})"
         for r in perlu[:5]
     ]
-    daftar_str = "\n".join(baris) if baris else "- Seluruh stok menu terfilter berada pada status AMAN."
+    daftar_str = "\n".join(baris) if baris else "- Seluruh stok menu dengan data lengkap berada pada status AMAN."
+    info_kurang = f", dan **{tidak_lengkap} menu belum diisi stoknya**" if tidak_lengkap > 0 else ""
 
     return (
-        f"**[Mode Narasi Deterministik — Label Sumber Prediksi: `{api_label}`]**\n\n"
+        f"**[Mode Narasi Deterministik Lokal — Label Sumber Prediksi: `{api_label}`]**\n\n"
         f"1. **Kinerja Periode Terpilih (Historis Simulasi):** Total omzet tercatat **{fmt_rp(omzet)}** "
         f"(rata-rata **{fmt_rp(rata_omzet)}/hari aktif**) dengan volume **{fmt_bulat(porsi)} porsi/gelas**.\n"
         f"2. **Status Persediaan 3 Hari Ke Depan (Menu Terfilter):** Dari {len(recs)} menu ditampilkan, terdapat "
-        f"**{kritis} menu KRITIS**, **{waspada} menu WASPADA**, dan **{aman} menu AMAN** "
+        f"**{kritis} menu KRITIS**, **{waspada} menu WASPADA**, **{aman} menu AMAN**{info_kurang} "
         f"({len(perlu)} menu disarankan restok).\n"
         f"3. **Prioritas Restok Teratas:**\n{daftar_str}\n\n"
         f"> *Catatan Keterbatasan:* Data penjualan historis berasal dari data simulasi (jam operasional dataset publik "
@@ -814,22 +994,112 @@ with st.sidebar:
     )
 
     st.divider()
+    default_fs_url = get_config_value("FS_STOCK_URL", "")
+    default_fs_token = get_config_value("FS_JWT_TOKEN", "")
+    default_fs_user = get_config_value("FS_USERNAME", "")
+    default_fs_pass = get_config_value("FS_PASSWORD", "")
+    default_ae_url = get_config_value("AE_BASE_URL", "")
+    default_ae_key = get_config_value("AE_API_KEY", "")
     with st.expander("Koneksi live (opsional)"):
+        st.caption("**Backend FS (`backend-segoro401`)**")
         fs_stock_url_input = st.text_input(
-            "Endpoint stok live FS (GET JSON)",
-            value="",
-            placeholder="https://api-fs-anda.onrender.com/api/v1/menus",
-            help="Jika diisi, stok pada tab Stok & Prediksi mengikuti data terbaru dari database FS.",
+            "URL stok live FS (base URL / `/api/menus`)",
+            value=default_fs_url,
+            placeholder="http://localhost:3000/api/menus",
+            help=(
+                "Cocok dengan `backend-segoro401` (`GET /api/menus` / `/api/produk`, format `{id, nama, stok, stok_aman}`) "
+                "maupun format kontrak DS (`{menu_id, current_stock}`). Boleh isi base URL saja."
+            ),
         )
-        http_method_input = st.radio("Metode HTTP endpoint AE", ["GET", "POST"], horizontal=True)
+        fs_token_input = st.text_input(
+            "JWT Token FS (opsional)",
+            value=default_fs_token,
+            type="password",
+            placeholder="Kosongkan jika login pakai username/password",
+            help="Token Bearer hasil `POST /api/auth/login` (jika diisi, langsung dipakai tanpa login ulang).",
+        )
+        col_fsu, col_fsp = st.columns(2)
+        with col_fsu:
+            fs_user_input = st.text_input(
+                "Username FS",
+                value=default_fs_user,
+                placeholder="pemilik",
+            )
+        with col_fsp:
+            fs_pass_input = st.text_input(
+                "Password FS",
+                value=default_fs_pass,
+                type="password",
+                placeholder="••••••",
+            )
+
+        st.divider()
+        st.caption("**Layanan AI (`warkop-segoro401-ai`)**")
         api_url_input = st.text_input(
-            "Endpoint FastAPI Smart Stock Advisor (AE)",
-            value="",
-            placeholder="https://api-ae-anda.onrender.com/api/v1/restock",
-            help="Kosongkan selama API AE belum deploy; dasbor memakai data simulasi.",
+            "Base URL Layanan AI (FastAPI AE)",
+            value=default_ae_url,
+            placeholder="http://127.0.0.1:8000",
+            help=(
+                "Cukup isi base URL (mis. http://127.0.0.1:8000 atau URL Render). "
+                "Dasbor otomatis memanggil POST /api/v1/recommend (30 menu × 14 hari) "
+                "dan POST /api/v1/insight."
+            ),
         )
-        if st.button("Muat ulang data live", width="stretch"):
+        api_key_input = st.text_input(
+            "API Key AE (X-API-Key)",
+            value=default_ae_key,
+            type="password",
+            placeholder="Kosongkan bila lokal tanpa kunci",
+            help="Isi sama dengan SERVICE_API_KEY di server AE (atau simpan di .streamlit/secrets.toml).",
+        )
+        stok_mode_label = st.radio(
+            "Sumber stok default (bila FS kosong)",
+            ["Skenario demo (10/10/10)", "Stok awal master"],
+            help="Dipakai hanya ketika endpoint stok live FS belum diisi.",
+        )
+        stock_source_mode = "master" if stok_mode_label == "Stok awal master" else "demo"
+
+        col_btn_h, col_btn_r = st.columns(2)
+        with col_btn_h:
+            cek_health_clicked = st.button("Cek API AI", width="stretch")
+        with col_btn_r:
+            reload_clicked = st.button("Muat ulang", width="stretch")
+
+        if cek_health_clicked:
+            base_check = normalize_ae_base_url(api_url_input)
+            if not base_check:
+                st.session_state["ae_health_msg"] = ("warn", "Isi Base URL Layanan AI terlebih dahulu.")
+            else:
+                try:
+                    with st.spinner("Mengecek /health (hosting gratis bisa perlu ±30–60 dtk)..."):
+                        hdata = fetch_health(base_check, timeout=DEFAULT_HEALTH_TIMEOUT)
+                    llm_info = hdata.get("llm") or {}
+                    auth_txt = "aktif" if hdata.get("auth_required") else "nonaktif"
+                    st.session_state["ae_health_msg"] = (
+                        "ok",
+                        f"Online · model v{hdata.get('model_version', '?')} · "
+                        f"LLM `{llm_info.get('provider', 'none')}` "
+                        f"(circuit: `{llm_info.get('circuit', '?')}`) · auth {auth_txt}",
+                    )
+                except AEClientError as err:
+                    st.session_state["ae_health_msg"] = ("err", str(err))
+
+        health_msg = st.session_state.get("ae_health_msg")
+        if isinstance(health_msg, tuple) and len(health_msg) == 2:
+            lvl, txt = health_msg
+            if lvl == "ok":
+                st.success(txt)
+            elif lvl == "warn":
+                st.warning(txt)
+            else:
+                st.error(txt)
+
+        if reload_clicked:
             fetch_json_cached.clear()
+            fetch_fs_login_token_cached.clear()
+            fetch_ae_recommend_cached.clear()
+            st.session_state.pop("ae_insight_cache", None)
+            st.session_state.pop("ae_health_msg", None)
             st.rerun()
 
 mask_trx = (df_trx["order_date_dt"].dt.date >= start_d) & (df_trx["order_date_dt"].dt.date <= end_d)
@@ -1206,54 +1476,113 @@ with tab_stok:
         )
 
     st.subheader("Perkiraan 3 hari ke depan & saran belanja stok")
-    live_stock_map, status_fs = ambil_stok_live_fs(fs_stock_url_input)
-    ae_payload, status_sumber = load_ae_payload(
-        df_menu, df_daily, api_url_input, http_method_input, live_stock_map
+    live_stock_map, live_safety_map, status_fs = ambil_stok_live_fs(
+        fs_stock_url_input,
+        df_menu,
+        fs_token=fs_token_input,
+        fs_username=fs_user_input,
+        fs_password=fs_pass_input,
+    )
+    ae_payload, status_sumber, is_live_ae = load_ae_payload(
+        df_menu,
+        df_daily,
+        api_url_input,
+        api_key_input,
+        live_stock_map,
+        live_safety_map=live_safety_map,
+        stock_source_mode=stock_source_mode,
     )
     api_label = ae_payload.get("data_label", "tidak_dicantumkan")
+    model_info = ae_payload.get("model_info") if isinstance(ae_payload.get("model_info"), dict) else {}
+    ae_warnings = ae_payload.get("warnings") if isinstance(ae_payload.get("warnings"), list) else []
+    ae_skipped = ae_payload.get("skipped_items") if isinstance(ae_payload.get("skipped_items"), list) else []
+    ae_disclaimer = str(ae_payload.get("disclaimer") or "").strip()
+
+    if is_live_ae:
+        tier_txt = model_info.get("tier", "-")
+        ver_txt = f" v{model_info['version']}" if model_info.get("version") else ""
+        st.caption(
+            f"🟢 **Live AI aktif** · {model_info.get('name', 'Model AE')}{ver_txt} "
+            f"(`{tier_txt}`) · acuan `{ae_payload.get('as_of_date', '-')}`"
+        )
+    elif normalize_ae_base_url(api_url_input):
+        st.warning(status_sumber)
+
+    if ae_warnings or ae_skipped:
+        catatan_warn = [f"- {w}" for w in ae_warnings]
+        for sk in ae_skipped[:5]:
+            if isinstance(sk, dict):
+                catatan_warn.append(f"- `{sk.get('menu_id', '?')}` dilewati: {sk.get('reason', '')}")
+        if catatan_warn:
+            st.info("**Catatan dari layanan AI:**\n" + "\n".join(catatan_warn))
 
     with st.expander("Sumber & status data prediksi"):
         st.markdown(f"**Sumber prediksi:** {status_sumber}")
         st.markdown(f"**Label data API:** `{api_label}`")
+        st.markdown(f"**Tanggal acuan (`as_of_date`):** `{ae_payload.get('as_of_date', '-')}`")
+        if model_info:
+            st.markdown(f"**Model:** {model_info.get('name', '-')}")
+            if model_info.get("tier"):
+                st.markdown(f"**Tier model:** `{model_info['tier']}` (versi `{model_info.get('version', '-')}`)")
+            if model_info.get("note"):
+                st.markdown(f"**Evaluasi:** {model_info['note']}")
         if status_fs:
             st.markdown(f"**Sinkron stok FS:** {status_fs}")
+        if ae_disclaimer:
+            st.caption(ae_disclaimer)
 
-    recs_df = pd.DataFrame(ae_payload.get("recommendations", []))
+    raw_recs_all = ae_payload.get("recommendations", [])
+    recs_df = pd.DataFrame(raw_recs_all)
     if not recs_df.empty:
         if selected_cat != "Semua kategori":
             recs_df = recs_df[recs_df["category"] == selected_cat]
         if selected_menus:
             recs_df = recs_df[recs_df["menu_name"].isin(selected_menus)]
+        recs_df = recs_df.copy()
 
     if recs_df.empty:
         st.warning("Tidak ada rekomendasi stok untuk pilihan menu ini.")
     else:
+        recs_df["_restock_num"] = pd.to_numeric(recs_df["recommended_restock"], errors="coerce")
         kritis = int((recs_df["risk_status"] == "KRITIS").sum())
         waspada = int((recs_df["risk_status"] == "WASPADA").sum())
         aman = int((recs_df["risk_status"] == "AMAN").sum())
-        total_restok = int(recs_df["recommended_restock"].sum())
+        tidak_lengkap = int((recs_df["risk_status"] == "DATA_TIDAK_LENGKAP").sum())
+        total_restok = int(recs_df["_restock_num"].fillna(0).sum())
 
         tampilkan_kpi_stok(kritis, waspada, aman, total_restok)
+        if tidak_lengkap > 0:
+            st.info(
+                f"Ada **{tidak_lengkap} menu** berstatus `DATA_TIDAK_LENGKAP` karena stok saat ini belum diisi "
+                "(tidak dihitung sebagai 0)."
+            )
 
         prioritas = recs_df.sort_values(
-            ["recommended_restock", "menu_id"], ascending=[False, True]
+            ["_restock_num", "menu_id"], ascending=[False, True], na_position="last"
         )
         if kritis > 0:
-            p = prioritas.iloc[0]
-            st.warning(
-                f"Ada **{kritis} menu** yang perlu segera dibeli. "
-                f"Prioritas utama: **{p['menu_name']}** — saran restok "
-                f"**{int(p['recommended_restock'])} {p['unit']}**."
-            )
+            p_kritis = prioritas[prioritas["risk_status"] == "KRITIS"]
+            p = p_kritis.iloc[0] if not p_kritis.empty else prioritas.iloc[0]
+            if pd.notna(p["_restock_num"]):
+                st.warning(
+                    f"Ada **{kritis} menu** yang perlu segera dibeli. "
+                    f"Prioritas utama: **{p['menu_name']}** — saran restok "
+                    f"**{int(p['_restock_num'])} {p['unit']}**."
+                )
+            else:
+                st.warning(f"Ada **{kritis} menu** berstatus KRITIS.")
         elif waspada > 0:
             st.info(f"Ada **{waspada} menu** yang perlu dipantau, tetapi belum kritis.")
+        elif tidak_lengkap == len(recs_df):
+            st.info("Stok seluruh menu terpilih belum diisi. Isi stok dulu untuk menghitung saran belanja.")
         else:
-            st.success("Semua stok menu yang ditampilkan masih aman.")
+            st.success("Semua stok menu yang memiliki data lengkap masih aman.")
 
         st.markdown("#### Perkiraan total permintaan gerai")
-        filtered_ids = set(recs_df["menu_id"])
+        filtered_ids = set(recs_df["menu_id"].astype(str))
+        as_of_dt = pd.to_datetime(ae_payload.get("as_of_date", df_daily["date_dt"].max()))
         hist_total = (
-            df_daily[df_daily["menu_id"].isin(filtered_ids)]
+            df_daily[(df_daily["menu_id"].isin(filtered_ids)) & (df_daily["date_dt"] <= as_of_dt)]
             .groupby("date", as_index=False)["daily_qty"]
             .sum()
             .sort_values("date")
@@ -1296,32 +1625,36 @@ with tab_stok:
             )
         gaya_grafik(fig_store, showlegend=True, margin_r=40, tinggi=400)
         st.plotly_chart(fig_store, width="stretch")
-        st.caption("Garis putus-putus adalah perkiraan AI, bukan angka pasti.")
+        st.caption(
+            "Garis putus-putus adalah perkiraan total 3 hari yang dibagi rata per hari "
+            "(bukan angka pasti dan bukan prediksi pola naik-turun tiap hari)."
+        )
 
         st.markdown("#### Prioritas belanja stok")
         top_restok = (
-            recs_df[recs_df["recommended_restock"] > 0]
-            .sort_values("recommended_restock", ascending=False)
+            recs_df[recs_df["_restock_num"].fillna(0) > 0]
+            .sort_values("_restock_num", ascending=False)
             .head(8)
             .copy()
         )
         if top_restok.empty:
-            st.success("Belum ada menu yang perlu dibeli; seluruh stok masih aman.")
+            st.success("Belum ada menu yang perlu dibeli; seluruh stok terisi masih aman.")
         else:
-            teks_restok = top_restok["recommended_restock"].apply(lambda v: f"{int(v)}").tolist()
+            top_restok["recommended_restock_int"] = top_restok["_restock_num"].astype(int)
+            teks_restok = top_restok["recommended_restock_int"].apply(lambda v: f"{int(v)}").tolist()
             fig_restok = px.bar(
-                top_restok, x="recommended_restock", y="menu_name", orientation="h",
+                top_restok, x="recommended_restock_int", y="menu_name", orientation="h",
                 color="risk_status", color_discrete_map=WARNA_RISIKO, text=teks_restok,
                 title=f"Paling banyak dibutuhkan: {top_restok.iloc[0]['menu_name']}",
                 labels={
-                    "recommended_restock": "Saran belanja (unit)",
+                    "recommended_restock_int": "Saran belanja (unit)",
                     "menu_name": "",
                     "risk_status": "Status",
                 },
             )
             fig_restok.update_yaxes(categoryorder="total ascending")
             sorot_bar_berkelompok(
-                fig_restok, top_restok, "menu_name", "recommended_restock",
+                fig_restok, top_restok, "menu_name", "recommended_restock_int",
                 teks_restok, sumbu_label="y", label_semua=False,
             )
             gaya_grafik(fig_restok, grid_axis="x", showlegend=True, margin_r=70, tinggi=360)
@@ -1340,7 +1673,7 @@ with tab_stok:
                 )
                 row_pred = recs_df[recs_df["menu_name"] == menu_pilih].iloc[0]
                 hist_menu = (
-                    df_daily[df_daily["menu_id"] == row_pred["menu_id"]]
+                    df_daily[(df_daily["menu_id"] == row_pred["menu_id"]) & (df_daily["date_dt"] <= as_of_dt)]
                     .sort_values("date_dt")
                     .tail(21)
                 )
@@ -1385,16 +1718,43 @@ with tab_stok:
                 gaya_grafik(fig_split, showlegend=True, margin_r=48, tinggi=380)
                 st.plotly_chart(fig_split, width="stretch")
 
+                meta_parts = []
+                iv = row_pred.get("prediction_interval")
+                if isinstance(iv, dict) and iv.get("low") is not None and iv.get("high") is not None:
+                    cov_pct = int(round(float(iv.get("coverage", 0.8)) * 100))
+                    meta_parts.append(
+                        f"**Kisaran {cov_pct}% (3 hari):** "
+                        f"{fmt_desimal(float(iv['low']), 1)} – {fmt_desimal(float(iv['high']), 1)} {row_pred['unit']}"
+                    )
+                tr = row_pred.get("recent_trend")
+                if isinstance(tr, dict) and tr.get("trend_pct") is not None:
+                    tp = float(tr["trend_pct"])
+                    tanda = "+" if tp > 0 else ""
+                    meta_parts.append(f"**Tren 7 hari:** {tanda}{fmt_desimal(tp, 1)}%")
+                iq = row_pred.get("input_quality")
+                if isinstance(iq, str) and iq:
+                    meta_parts.append(f"**Kelengkapan input:** `{iq}`")
+                if meta_parts:
+                    st.caption(" · ".join(meta_parts))
+                if row_pred.get("below_forecast_demand") is True:
+                    st.caption("⚠️ Stok saat ini lebih rendah dari estimasi permintaan 3 hari (risiko kehabisan stok).")
+
             with sim_r:
                 st.markdown("**Coba hitung sendiri**")
-                st.caption("Ubah sisa stok untuk melihat perubahan saran belanja.")
+                raw_curr = row_pred.get("current_stock")
+                has_curr = pd.notna(raw_curr) and raw_curr is not None
+                curr_default = int(raw_curr) if has_curr else 0
+                if has_curr:
+                    st.caption("Ubah sisa stok untuk melihat perubahan saran belanja.")
+                else:
+                    st.caption("Stok menu ini belum diisi (`DATA_TIDAK_LENGKAP`). Masukkan sisa stok untuk simulasi.")
                 sim_stok = st.number_input(
                     f"Sisa stok sekarang ({row_pred['unit']})",
                     min_value=0,
-                    max_value=max(500, int(row_pred["current_stock"]) + 100),
-                    value=int(row_pred["current_stock"]),
+                    max_value=max(500, curr_default + 100),
+                    value=curr_default,
                     step=1,
-                    key=f"sim_stok_{row_pred['menu_id']}_{int(row_pred['current_stock'])}",
+                    key=f"sim_stok_{row_pred['menu_id']}_{curr_default if has_curr else 'none'}",
                 )
                 pred_val = float(row_pred["predicted_3d_qty"])
                 safe_val = int(row_pred["safety_stock"])
@@ -1413,39 +1773,74 @@ with tab_stok:
                 )
 
         with st.expander("Lihat tabel lengkap saran belanja stok"):
+            tampil_df = recs_df.copy()
+            has_interval = (
+                "prediction_interval" in tampil_df.columns
+                and tampil_df["prediction_interval"].apply(lambda x: isinstance(x, dict)).any()
+            )
+            has_trend = (
+                "recent_trend" in tampil_df.columns
+                and tampil_df["recent_trend"].apply(lambda x: isinstance(x, dict) and x.get("trend_pct") is not None).any()
+            )
+            if has_interval:
+                tampil_df["kisaran_80"] = tampil_df["prediction_interval"].apply(
+                    lambda iv: (
+                        f"{fmt_desimal(float(iv['low']), 1)} – {fmt_desimal(float(iv['high']), 1)}"
+                        if isinstance(iv, dict) and iv.get("low") is not None and iv.get("high") is not None
+                        else "-"
+                    )
+                )
+            if has_trend:
+                tampil_df["tren_7d"] = tampil_df["recent_trend"].apply(
+                    lambda tr: (
+                        f"{'+' if float(tr['trend_pct']) > 0 else ''}{fmt_desimal(float(tr['trend_pct']), 1)}%"
+                        if isinstance(tr, dict) and tr.get("trend_pct") is not None
+                        else "-"
+                    )
+                )
+
             tampil_cols = [
                 "menu_id", "menu_name", "category", "risk_status",
                 "current_stock", "safety_stock", "predicted_3d_qty",
-                "recommended_restock", "unit", "calculation_basis",
             ]
-            tampil_cols = [c for c in tampil_cols if c in recs_df.columns]
+            if has_interval:
+                tampil_cols.append("kisaran_80")
+            tampil_cols += ["recommended_restock", "unit"]
+            if has_trend:
+                tampil_cols.append("tren_7d")
+            tampil_cols.append("calculation_basis")
+            tampil_cols = [c for c in tampil_cols if c in tampil_df.columns]
+
             tabel_restok = (
-                recs_df[tampil_cols]
+                tampil_df[tampil_cols]
                 .rename(columns={
                     "menu_id": "ID", "menu_name": "Menu", "category": "Kategori",
                     "risk_status": "Status", "current_stock": "Stok Saat Ini",
                     "safety_stock": "Stok Aman", "predicted_3d_qty": "Perkiraan 3 Hari",
-                    "recommended_restock": "Saran Belanja", "unit": "Satuan",
+                    "kisaran_80": "Kisaran 80%", "recommended_restock": "Saran Belanja",
+                    "unit": "Satuan", "tren_7d": "Tren 7 Hari",
                     "calculation_basis": "Dasar Perhitungan",
                 })
-                .sort_values(["Saran Belanja", "ID"], ascending=[False, True])
+                .sort_values(["Saran Belanja", "ID"], ascending=[False, True], na_position="last")
                 .copy()
             )
-            if not tabel_restok.empty:
-                idx_restok = tabel_restok["Saran Belanja"].idxmax()
-                if tabel_restok.loc[idx_restok, "Saran Belanja"] > 0:
-                    tabel_restok.loc[idx_restok, "Menu"] = (
-                        "★ " + str(tabel_restok.loc[idx_restok, "Menu"])
-                    )
+            if not tabel_restok.empty and "Saran Belanja" in tabel_restok.columns:
+                sb_num = pd.to_numeric(tabel_restok["Saran Belanja"], errors="coerce")
+                if sb_num.notna().any():
+                    idx_restok = sb_num.idxmax()
+                    if float(sb_num.loc[idx_restok]) > 0:
+                        tabel_restok.loc[idx_restok, "Menu"] = (
+                            "★ " + str(tabel_restok.loc[idx_restok, "Menu"])
+                        )
             st.caption(
                 "★ Baris kuning = saran belanja terbesar. Warna status: "
-                "merah = segera dibeli, oranye = dipantau, hijau = aman."
+                "merah = segera dibeli, oranye = dipantau, hijau = aman, abu-abu = stok belum diisi."
             )
             fmt_restok = {
-                "Stok Saat Ini": lambda v: fmt_bulat(v),
+                "Stok Saat Ini": lambda v: "Belum diisi" if pd.isna(v) else fmt_bulat(v),
                 "Stok Aman": lambda v: fmt_bulat(v),
                 "Perkiraan 3 Hari": lambda v: fmt_desimal(v, 1),
-                "Saran Belanja": lambda v: fmt_bulat(v),
+                "Saran Belanja": lambda v: "Isi stok dulu" if pd.isna(v) else fmt_bulat(v),
             }
             fmt_restok = {k: v for k, v in fmt_restok.items() if k in tabel_restok.columns}
             styler_restok = gaya_tabel_restock(tabel_restok, "Saran Belanja", "Status")
@@ -1453,10 +1848,135 @@ with tab_stok:
                 styler_restok = styler_restok.format(fmt_restok)
             st.dataframe(styler_restok, width="stretch", hide_index=True)
 
-        with st.expander("Ringkasan penjelasan & rekomendasi"):
-            filtered_ae_payload = {**ae_payload, "recommendations": recs_df.to_dict("records")}
-            st.markdown(
-                buat_narasi_fallback(
-                    total_omzet, rata_omzet_hari, total_porsi, filtered_ae_payload
-                )
+        with st.expander("Ringkasan penjelasan & rekomendasi", expanded=is_live_ae):
+            filtered_ae_payload = prepare_recommendation_for_insight(ae_payload, filtered_ids)
+            is_unfiltered_trx = (
+                start_d == min_date
+                and end_d == max_date
+                and selected_cat == "Semua kategori"
+                and not selected_menus
             )
+            is_menu_filtered = len(filtered_ids) < len(raw_recs_all)
+
+            if is_live_ae:
+                base_url_live = normalize_ae_base_url(api_url_input)
+                scope_choice = "full"
+                if is_menu_filtered:
+                    scope_label = st.radio(
+                        "Cakupan ringkasan AI:",
+                        [
+                            f"Seluruh {len(raw_recs_all)} menu gerai (disarankan)",
+                            f"Hanya {len(filtered_ids)} menu terfilter",
+                        ],
+                        horizontal=True,
+                        key="insight_scope_radio",
+                    )
+                    scope_choice = "filtered" if scope_label.startswith("Hanya") else "full"
+
+                rec_for_insight = (
+                    filtered_ae_payload
+                    if scope_choice == "filtered"
+                    else prepare_recommendation_for_insight(ae_payload)
+                )
+                is_full_dates = start_d == min_date and end_d == max_date
+                if scope_choice == "full":
+                    df_kpi_src = (
+                        df_trx
+                        if is_full_dates
+                        else df_trx[
+                            (df_trx["order_date_dt"].dt.date >= start_d)
+                            & (df_trx["order_date_dt"].dt.date <= end_d)
+                        ]
+                    )
+                    kpi_for_insight = build_kpi_summary(
+                        df_kpi_src,
+                        full_kpi_json=load_full_kpi_json(),
+                        is_unfiltered=is_full_dates,
+                    )
+                else:
+                    kpi_for_insight = build_kpi_summary(
+                        df_trx_f,
+                        full_kpi_json=load_full_kpi_json(),
+                        is_unfiltered=is_unfiltered_trx,
+                    )
+                insight_sig = hashlib.sha256(
+                    json.dumps(
+                        {
+                            "url": base_url_live,
+                            "scope": scope_choice,
+                            "rec": rec_for_insight.get("recommendations", []),
+                            "kpi": kpi_for_insight,
+                        },
+                        sort_keys=True,
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                ).hexdigest()[:20]
+
+                insight_store = st.session_state.setdefault("ae_insight_cache", {})
+                col_ai_btn, col_ai_note = st.columns([1, 2.6])
+                with col_ai_btn:
+                    gen_clicked = st.button("Buat Ringkasan AI", key="btn_generate_ai_insight", width="stretch")
+                with col_ai_note:
+                    st.caption(
+                        "Memanggil `POST /api/v1/insight` hanya saat tombol diklik untuk menghemat kuota Gemini "
+                        "(hasil sukses di-cache 10 menit di server AI)."
+                    )
+
+                insight_err_msg = ""
+                if gen_clicked:
+                    try:
+                        with st.spinner("Menyusun & memverifikasi angka ringkasan AI..."):
+                            res_ins = post_insight(
+                                base_url_live,
+                                recommendation=rec_for_insight,
+                                kpi_summary=kpi_for_insight,
+                                api_key=api_key_input,
+                                timeout=DEFAULT_INSIGHT_TIMEOUT,
+                            )
+                        val_info = res_ins.get("validation") or {}
+                        if val_info.get("passed") is True and res_ins.get("insight_text"):
+                            insight_store[insight_sig] = res_ins
+                        else:
+                            insight_err_msg = (
+                                "Keluaran `/api/v1/insight` tidak lolos verifikasi angka (`validation.passed = false`); "
+                                "menampilkan narasi cadangan lokal."
+                            )
+                    except AEClientError as err:
+                        insight_err_msg = f"Gagal memanggil `/api/v1/insight` ({err}). Menampilkan narasi cadangan lokal."
+                    except Exception as err:
+                        insight_err_msg = (
+                            f"Terjadi kendala saat membuat ringkasan AI ({type(err).__name__}). "
+                            "Menampilkan narasi cadangan lokal."
+                        )
+
+                if insight_err_msg:
+                    st.warning(insight_err_msg)
+
+                saved_ins = insight_store.get(insight_sig)
+                if isinstance(saved_ins, dict):
+                    mode_ins = saved_ins.get("mode", "deterministic_fallback")
+                    latency_ms = saved_ins.get("latency_ms", 0)
+                    cache_txt = " · dari cache" if saved_ins.get("cached") else ""
+                    if mode_ins == "genai":
+                        mdl = saved_ins.get("model") or "gemini"
+                        st.success(f"**Ringkasan AI** (`{mdl}` · {latency_ms} ms{cache_txt} · angka terverifikasi)")
+                    else:
+                        reason_fb = saved_ins.get("fallback_reason") or "fallback"
+                        st.info(
+                            f"**Ringkasan otomatis** (mode cadangan AE · alasan: `{reason_fb}` · "
+                            f"{latency_ms} ms · angka terverifikasi)"
+                        )
+                    st.markdown(str(saved_ins["insight_text"]).replace("$", r"\$"))
+                else:
+                    st.caption("Klik **Buat Ringkasan AI** di atas untuk narasi Gemini; di bawah ini ringkasan otomatis lokal.")
+                    st.markdown(
+                        buat_narasi_fallback(
+                            total_omzet, rata_omzet_hari, total_porsi, filtered_ae_payload
+                        )
+                    )
+            else:
+                st.markdown(
+                    buat_narasi_fallback(
+                        total_omzet, rata_omzet_hari, total_porsi, filtered_ae_payload
+                    )
+                )
